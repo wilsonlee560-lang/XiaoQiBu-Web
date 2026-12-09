@@ -7,7 +7,7 @@
 ### 方法一：免費放上網（最推薦，支援離線使用）
 因為 iPhone 嘅離線快取（Service Worker）需要 HTTPS，最快方法係將整個 `XiaoQiBu-Web` 資料夾免費放上靜態網站（唔使寫任何設定）：
 1. 用電腦打開 **Cloudflare Pages** / **Netlify Drop**（`app.netlify.com/drop`）/ **GitHub Pages** / **Vercel**。
-2. 直接將 `XiaoQiBu-Web` 呢個資料夾拖入去發佈，會即時得到一條 `https://...` 網址。
+2. 直接將 `XiaoQiBu-Web` 呢個資料夾拖入去發佈，會即時得到一條 `(https://wilsonlee560-lang.github.io/XiaoQiBu-Web/)` 網址。
 3. 用你部 **iPhone Safari** 打開條網址。
 4. 撳 Safari 底部中間的 **「分享」圖示** ➔ 揀 **「加至主畫面」** ➔ 撳 **「新增」**。
 5. 以後直接喺 iPhone 主畫面撳「小器簿」圖示就可以全螢幕 + 離線用！
