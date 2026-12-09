@@ -1,9 +1,15 @@
+export const UI_THEMES = Object.freeze({
+  modern: { id: "modern", title: "現代 iOS 風", desc: "簡潔卡片與毛玻璃分頁" },
+  notebook: { id: "notebook", title: "線縫小器簿", desc: "傳統線裝簿＋格仔紙＋3D 揭頁特效" }
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   lowWeight: 1,
   mediumWeight: 3,
   highWeight: 9,
   muteTierRank: 1, // 黑名單預備 (-10 ~ -19)
-  blockTierRank: 0 // 世仇冤家 (-20 以下)
+  blockTierRank: 0, // 世仇冤家 (-20 以下)
+  uiTheme: "modern"
 });
 
 export const CALL_ACTIONS = Object.freeze({
@@ -144,13 +150,15 @@ export function sanitizeSettings(raw = {}) {
 
   const muteTierRank = clampRank(raw.muteTierRank, DEFAULT_SETTINGS.muteTierRank, 0, 2);
   const blockTierRank = clampRank(raw.blockTierRank, DEFAULT_SETTINGS.blockTierRank, 0, muteTierRank);
+  const uiTheme = raw.uiTheme === "notebook" ? "notebook" : "modern";
 
   return {
     lowWeight: toPositiveInt(raw.lowWeight, DEFAULT_SETTINGS.lowWeight),
     mediumWeight: toPositiveInt(raw.mediumWeight, DEFAULT_SETTINGS.mediumWeight),
     highWeight: toPositiveInt(raw.highWeight, DEFAULT_SETTINGS.highWeight),
     muteTierRank,
-    blockTierRank
+    blockTierRank,
+    uiTheme
   };
 }
 

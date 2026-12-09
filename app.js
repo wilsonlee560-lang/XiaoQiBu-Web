@@ -3,6 +3,7 @@ import {
   DEED_KINDS,
   DEED_LEVELS,
   RANK_TIERS,
+  UI_THEMES,
   VILLAIN_CHANTS,
   computePersonStats,
   createSampleData,
@@ -45,8 +46,49 @@ const mainEl = document.getElementById("main-content");
 const tabBarEl = document.getElementById("tab-bar");
 const modalBackdrop = document.getElementById("modal-backdrop");
 const modalSheet = document.getElementById("modal-sheet");
+const pageFlipOverlay = document.getElementById("page-flip-overlay");
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
+let flipTimer = null;
+
+const TAB_ORDER = ["people", "timeline", "villain", "settings"];
+
+function applyThemeClass() {
+  document.body.classList.toggle("theme-notebook", state.settings.uiTheme === "notebook");
+}
+
+function flipPageAndRender(direction, mutateFn) {
+  const isNotebook = state.settings.uiTheme === "notebook";
+  if (!isNotebook || !pageFlipOverlay) {
+    mutateFn();
+    render();
+    return;
+  }
+
+  const snapshotHtml = mainEl.innerHTML;
+  const scrollTop = window.scrollY || 0;
+  mutateFn();
+  render();
+  window.scrollTo({ top: 0 });
+
+  clearTimeout(flipTimer);
+  pageFlipOverlay.innerHTML = "";
+  const sheet = document.createElement("div");
+  sheet.className = `page-flip-sheet ${direction === "backward" ? "flip-backward" : "flip-forward"}`;
+  sheet.innerHTML = `<div class="main-content" style="margin-top:-${scrollTop}px;padding-top:58px">${snapshotHtml}</div>`;
+  pageFlipOverlay.appendChild(sheet);
+  pageFlipOverlay.classList.remove("hidden");
+
+  mainEl.classList.remove("page-enter");
+  void mainEl.offsetWidth;
+  mainEl.classList.add("page-enter");
+
+  flipTimer = setTimeout(() => {
+    pageFlipOverlay.classList.add("hidden");
+    pageFlipOverlay.innerHTML = "";
+    mainEl.classList.remove("page-enter");
+  }, 530);
+}
 
 function uid() {
   if (crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -130,6 +172,7 @@ function levelBadgeHtml(kind, level) {
 }
 
 function render() {
+  applyThemeClass();
   renderTopBar();
   renderMain();
   renderTabBar();
@@ -150,9 +193,10 @@ function renderTopBar() {
         </div>
       `;
       document.getElementById("btn-back").onclick = () => {
-        ui.selectedPersonId = null;
-        ui.detailFilter = "all";
-        render();
+        flipPageAndRender("backward", () => {
+          ui.selectedPersonId = null;
+          ui.detailFilter = "all";
+        });
       };
       document.getElementById("btn-edit-person").onclick = () => openPersonModal(person);
       document.getElementById("btn-del-person").onclick = () => {
@@ -176,8 +220,9 @@ function renderTopBar() {
       <div style="width:60px"></div>
     `;
     document.getElementById("btn-guide-back").onclick = () => {
-      ui.showTierGuide = false;
-      render();
+      flipPageAndRender("backward", () => {
+        ui.showTierGuide = false;
+      });
     };
     return;
   }
@@ -189,20 +234,38 @@ function renderTopBar() {
     settings: "等級與設定"
   };
 
+  const themeSwitchBtn = `<button class="icon-btn" id="btn-toggle-theme" title="切換介面風格">${state.settings.uiTheme === "notebook" ? "📖 線縫簿" : "📱 現代風"}</button>`;
+
   let actions = "";
   if (ui.tab === "people") {
     actions = `
+      ${themeSwitchBtn}
       ${state.people.length > 0 ? `<button class="icon-btn" id="btn-quick-event">✏️ 記一筆</button>` : ""}
-      <button class="icon-btn primary" id="btn-add-person">＋ 新增對象</button>
+      <button class="icon-btn primary" id="btn-add-person">＋ 新增</button>
     `;
   } else if (ui.tab === "timeline" && state.people.length > 0) {
-    actions = `<button class="icon-btn primary" id="btn-quick-event">＋ 記一筆</button>`;
+    actions = `${themeSwitchBtn}<button class="icon-btn primary" id="btn-quick-event">＋ 記一筆</button>`;
+  } else {
+    actions = themeSwitchBtn;
   }
 
   topBarEl.innerHTML = `
     <h1 class="top-bar-title">${titleMap[ui.tab]}</h1>
     <div class="top-bar-actions">${actions}</div>
   `;
+
+  document.getElementById("btn-toggle-theme").onclick = () => {
+    const nextTheme = state.settings.uiTheme === "notebook" ? "modern" : "notebook";
+    state.settings.uiTheme = nextTheme;
+    saveState();
+    if (nextTheme === "notebook") {
+      flipPageAndRender("forward", () => {});
+      showToast("已切換做「線縫小器簿」📖");
+    } else {
+      render();
+      showToast("已切換做「現代 iOS 風」📱");
+    }
+  };
 
   const addPersonBtn = document.getElementById("btn-add-person");
   if (addPersonBtn) addPersonBtn.onclick = () => openPersonModal(null);
@@ -231,10 +294,16 @@ function renderTabBar() {
 
   tabBarEl.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.onclick = () => {
-      ui.tab = btn.dataset.tab;
-      if (ui.tab !== "people") ui.selectedPersonId = null;
-      if (ui.tab !== "settings") ui.showTierGuide = false;
-      render();
+      const nextTab = btn.dataset.tab;
+      if (nextTab === ui.tab && !ui.selectedPersonId && !ui.showTierGuide) return;
+      const oldIdx = TAB_ORDER.indexOf(ui.tab);
+      const newIdx = TAB_ORDER.indexOf(nextTab);
+      const dir = newIdx >= oldIdx ? "forward" : "backward";
+      flipPageAndRender(dir, () => {
+        ui.tab = nextTab;
+        if (ui.tab !== "people") ui.selectedPersonId = null;
+        if (ui.tab !== "settings") ui.showTierGuide = false;
+      });
     };
   });
 }
@@ -430,8 +499,9 @@ function renderPeopleList() {
   document.querySelectorAll("[data-person-id]").forEach((row) => {
     row.onclick = (e) => {
       if (e.target.closest("button")) return;
-      ui.selectedPersonId = row.dataset.personId;
-      render();
+      flipPageAndRender("forward", () => {
+        ui.selectedPersonId = row.dataset.personId;
+      });
     };
   });
 
@@ -574,12 +644,13 @@ function renderPersonDetail(person) {
   document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
   document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
   document.getElementById("detail-hit-villain").onclick = () => {
-    ui.villainTargetId = person.id;
-    ui.villainSessionHits = 0;
-    ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
-    ui.selectedPersonId = null;
-    ui.tab = "villain";
-    render();
+    flipPageAndRender("forward", () => {
+      ui.villainTargetId = person.id;
+      ui.villainSessionHits = 0;
+      ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
+      ui.selectedPersonId = null;
+      ui.tab = "villain";
+    });
   };
   document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
   const copyPhoneBtn = document.getElementById("detail-copy-phone");
@@ -911,6 +982,18 @@ function renderSettings() {
     .filter(({ stats }) => getCallAction(stats.score, state.settings).id !== "none");
 
   mainEl.innerHTML = `
+    <div class="section-title">介面外觀主題（可變更 UI）</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <div class="segmented" id="theme-seg">
+        ${Object.values(UI_THEMES)
+          .map(
+            (th) => `<button class="seg-btn ${state.settings.uiTheme === th.id ? "active" : ""}" data-theme="${th.id}">${th.id === "notebook" ? "📖 " : "📱 "}${th.title}</button>`
+          )
+          .join("")}
+      </div>
+      <div class="muted-text" style="font-size:12px">${escapeHtml(UI_THEMES[state.settings.uiTheme].desc)}（喺線縫小器簿模式下，左右掃動頁面或切換分頁都會有 3D 揭頁特效！）</div>
+    </div>
+
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="open-tier-guide">
       <div>
         <div style="font-weight:700">🏆 查看七大等級標準與分數範圍</div>
@@ -1004,9 +1087,26 @@ function renderSettings() {
     </div>
   `;
 
+  document.querySelectorAll("#theme-seg .seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.dataset.theme;
+      if (next === state.settings.uiTheme) return;
+      state.settings.uiTheme = next;
+      saveState();
+      if (next === "notebook") {
+        flipPageAndRender("forward", () => {});
+        showToast("已切換做「線縫小器簿」📖");
+      } else {
+        render();
+        showToast("已切換做「現代 iOS 風」📱");
+      }
+    };
+  });
+
   document.getElementById("open-tier-guide").onclick = () => {
-    ui.showTierGuide = true;
-    render();
+    flipPageAndRender("forward", () => {
+      ui.showTierGuide = true;
+    });
   };
 
   document.getElementById("sel-mute-tier").onchange = (e) => {
@@ -1583,6 +1683,60 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
 
   draw();
 }
+
+// Swipe left / right to flip pages in 線縫小器簿 mode
+let touchStartX = 0;
+let touchStartY = 0;
+mainEl.addEventListener(
+  "touchstart",
+  (e) => {
+    if (state.settings.uiTheme !== "notebook") return;
+    touchStartX = e.changedTouches[0].clientX;
+    touchStartY = e.changedTouches[0].clientY;
+  },
+  { passive: true }
+);
+
+mainEl.addEventListener(
+  "touchend",
+  (e) => {
+    if (state.settings.uiTheme !== "notebook") return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.7) return;
+
+    if (ui.tab === "people" && ui.selectedPersonId && dx > 70) {
+      flipPageAndRender("backward", () => {
+        ui.selectedPersonId = null;
+        ui.detailFilter = "all";
+      });
+      return;
+    }
+
+    if (ui.tab === "settings" && ui.showTierGuide && dx > 70) {
+      flipPageAndRender("backward", () => {
+        ui.showTierGuide = false;
+      });
+      return;
+    }
+
+    const idx = TAB_ORDER.indexOf(ui.tab);
+    if (dx < -70 && idx < TAB_ORDER.length - 1) {
+      flipPageAndRender("forward", () => {
+        ui.tab = TAB_ORDER[idx + 1];
+        ui.selectedPersonId = null;
+        ui.showTierGuide = false;
+      });
+    } else if (dx > 70 && idx > 0) {
+      flipPageAndRender("backward", () => {
+        ui.tab = TAB_ORDER[idx - 1];
+        ui.selectedPersonId = null;
+        ui.showTierGuide = false;
+      });
+    }
+  },
+  { passive: true }
+);
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
