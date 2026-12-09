@@ -3,6 +3,7 @@ import {
   DEED_KINDS,
   DEED_LEVELS,
   RANK_TIERS,
+  VILLAIN_CHANTS,
   computePersonStats,
   createSampleData,
   formatSigned,
@@ -23,7 +24,7 @@ const EMOJI_CHOICES = ["🙂", "😎", "🥰", "😇", "🤨", "😒", "😤", "
 const state = loadState();
 
 const ui = {
-  tab: "people", // people | timeline | settings
+  tab: "people", // people | timeline | villain | settings
   selectedPersonId: null,
   search: "",
   peopleFilter: "all", // all | good | neutral | grudge
@@ -31,7 +32,12 @@ const ui = {
   detailFilter: "all", // all | good | bad
   timelineKind: "all", // all | good | bad
   timelineLevel: "all", // all | high | medium | low
-  showTierGuide: false
+  showTierGuide: false,
+  villainTargetId: null,
+  villainCustomName: "無名小人",
+  villainSessionHits: 0,
+  villainChant: "揀好對象，撳落去或者用拖鞋大力拍落小人紙公仔！",
+  villainIsBurning: false
 };
 
 const topBarEl = document.getElementById("top-bar");
@@ -179,6 +185,7 @@ function renderTopBar() {
   const titleMap = {
     people: "小器簿",
     timeline: "大事記",
+    villain: "鵝頸橋打小人",
     settings: "等級與設定"
   };
 
@@ -208,6 +215,7 @@ function renderTabBar() {
   const tabs = [
     { id: "people", label: "小器簿", icon: "📒" },
     { id: "timeline", label: "大事記", icon: "🕒" },
+    { id: "villain", label: "打小人", icon: "🩴" },
     { id: "settings", label: "等級與設定", icon: "⚙️" }
   ];
   tabBarEl.innerHTML = tabs
@@ -243,6 +251,8 @@ function renderMain() {
     renderPeopleList();
   } else if (ui.tab === "timeline") {
     renderTimeline();
+  } else if (ui.tab === "villain") {
+    renderVillainHitting();
   } else if (ui.showTierGuide) {
     renderTierGuide();
   } else {
@@ -501,6 +511,11 @@ function renderPersonDetail(person) {
       <button class="big-action-btn bad" id="detail-add-bad">－ 記一筆壞事</button>
     </div>
 
+    <button class="btn secondary" id="detail-hit-villain" style="display:flex;justify-content:space-between;align-items:center;width:100%">
+      <span>🩴 去打「${escapeHtml(person.name)}」小人消消氣</span>
+      <span class="muted-text" style="font-size:12px">累計 ${person.villainHitCount || 0} 下 ›</span>
+    </button>
+
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div style="font-weight:700;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
@@ -558,6 +573,14 @@ function renderPersonDetail(person) {
 
   document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
   document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
+  document.getElementById("detail-hit-villain").onclick = () => {
+    ui.villainTargetId = person.id;
+    ui.villainSessionHits = 0;
+    ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
+    ui.selectedPersonId = null;
+    ui.tab = "villain";
+    render();
+  };
   document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
   const copyPhoneBtn = document.getElementById("detail-copy-phone");
   if (copyPhoneBtn) {
@@ -679,6 +702,179 @@ function renderTimeline() {
   });
 
   bindEventRowClicks();
+}
+
+function renderVillainHitting() {
+  const sorted = state.people
+    .map((p) => ({ person: p, stats: computePersonStats(p, state.events, state.settings) }))
+    .sort((a, b) => a.stats.score - b.stats.score);
+
+  let active = sorted.find((x) => x.person.id === ui.villainTargetId) || sorted[0] || null;
+  if (active) ui.villainTargetId = active.person.id;
+
+  const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
+  const targetEmoji = active ? active.person.avatarEmoji : "👺";
+  const targetScoreText = active ? `目前：${formatSigned(active.stats.score)} 分（${active.stats.tier.title}）` : "自由減壓模式";
+
+  mainEl.innerHTML = `
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div class="field-label">打小人對象</div>
+      ${
+        sorted.length > 0
+          ? `<select class="select" id="vh-target-select">
+              ${sorted
+                .map(
+                  ({ person, stats }) =>
+                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${person.avatarEmoji} ${escapeHtml(person.name)}（${formatSigned(stats.score)} 分・${stats.tier.title}）</option>`
+                )
+                .join("")}
+            </select>`
+          : `<input class="input" id="vh-custom-name" placeholder="輸入想打嘅對象稱呼" value="${escapeHtml(ui.villainCustomName)}" />`
+      }
+    </div>
+
+    <div class="chant-banner">
+      <span style="font-size:20px">📣</span>
+      <span id="vh-chant-text">${escapeHtml(ui.villainChant)}</span>
+    </div>
+
+    <button type="button" id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}">
+      <div class="slipper-overlay">🩴</div>
+      <div id="vh-burst" class="impact-burst" style="display:none">💥 啪！</div>
+      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "小 人 紙"}</div>
+      <div class="villain-emoji">${targetEmoji}</div>
+      <div style="font-size:22px;font-weight:800">${escapeHtml(targetName)}</div>
+      <div style="font-size:12px;font-weight:600;opacity:0.78">${escapeHtml(targetScoreText)}</div>
+      <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
+    </button>
+
+    <div class="action-pair">
+      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>🩴 用拖鞋大力打！</button>
+      <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>🔥 化寶送走</button>
+    </div>
+
+    ${
+      active
+        ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
+            <span class="muted-text" style="font-size:14px">🔥 累計已打「${escapeHtml(active.person.name)}」</span>
+            <strong id="vh-total-count" style="font-size:16px">${active.person.villainHitCount || 0} 下</strong>
+          </div>`
+        : ""
+    }
+  `;
+
+  const sel = document.getElementById("vh-target-select");
+  if (sel) {
+    sel.onchange = (e) => {
+      ui.villainTargetId = e.target.value;
+      ui.villainSessionHits = 0;
+      ui.villainChant = "換好小人紙啦，撳落去就可以開打！";
+      renderVillainHitting();
+    };
+  }
+
+  const customInput = document.getElementById("vh-custom-name");
+  if (customInput) {
+    customInput.oninput = (e) => {
+      ui.villainCustomName = e.target.value;
+    };
+  }
+
+  const paperEl = document.getElementById("vh-paper");
+  const burstEl = document.getElementById("vh-burst");
+  const chantEl = document.getElementById("vh-chant-text");
+  const sessionPillEl = document.getElementById("vh-session-pill");
+  const totalCountEl = document.getElementById("vh-total-count");
+  const burnBtnEl = document.getElementById("vh-burn-btn");
+
+  const doHit = () => {
+    if (ui.villainIsBurning) return;
+    if (navigator.vibrate) navigator.vibrate(35);
+
+    ui.villainSessionHits += 1;
+    if (active) {
+      active.person.villainHitCount = (active.person.villainHitCount || 0) + 1;
+      saveState();
+      if (totalCountEl) totalCountEl.textContent = `${active.person.villainHitCount} 下`;
+    }
+
+    ui.villainChant = VILLAIN_CHANTS[(ui.villainSessionHits - 1) % VILLAIN_CHANTS.length];
+    if (chantEl) chantEl.textContent = ui.villainChant;
+    if (sessionPillEl) sessionPillEl.textContent = `本次已打 ${ui.villainSessionHits} 下`;
+    if (burnBtnEl) burnBtnEl.disabled = false;
+
+    paperEl.classList.remove("hit");
+    void paperEl.offsetWidth;
+    paperEl.classList.add("hit");
+    if (burstEl) burstEl.style.display = "block";
+
+    setTimeout(() => {
+      paperEl.classList.remove("hit");
+    }, 130);
+    setTimeout(() => {
+      if (burstEl) burstEl.style.display = "none";
+    }, 320);
+  };
+
+  paperEl.onclick = doHit;
+  document.getElementById("vh-hit-btn").onclick = doHit;
+
+  burnBtnEl.onclick = () => {
+    if (ui.villainSessionHits === 0 || ui.villainIsBurning) return;
+    openModal(
+      `
+      <div class="sheet-header">
+        <button class="text-btn" id="vb-cancel">取消</button>
+        <div class="sheet-title">化寶送走小人</div>
+        <div style="width:44px"></div>
+      </div>
+      <div class="card" style="font-size:14px;line-height:1.55">
+        打咗 <strong>${ui.villainSessionHits} 下</strong>，消咗氣未？揀一個方式完成儀式：
+      </div>
+      <button class="btn primary" id="vb-only">🔥 純粹減壓（保持原分數）</button>
+      ${
+        active
+          ? `<button class="btn secondary" id="vb-forgive">💚 消氣大方啲（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）</button>`
+          : ""
+      }
+    `,
+      () => {
+        document.getElementById("vb-cancel").onclick = closeModal;
+        const finishBurn = (msg) => {
+          closeModal();
+          ui.villainIsBurning = true;
+          renderVillainHitting();
+          setTimeout(() => {
+            ui.villainIsBurning = false;
+            ui.villainSessionHits = 0;
+            ui.villainChant = msg;
+            renderVillainHitting();
+          }, 850);
+        };
+
+        document.getElementById("vb-only").onclick = () => {
+          finishBurn(`已化寶送走「${targetName}」嘅衰運，心情即刻靚返晒！`);
+        };
+
+        const forgiveBtn = document.getElementById("vb-forgive");
+        if (forgiveBtn && active) {
+          forgiveBtn.onclick = () => {
+            state.events.push({
+              id: uid(),
+              personId: active.person.id,
+              kind: "good",
+              level: "low",
+              title: "打完小人消消氣，寬恕一次",
+              note: `打咗 ${ui.villainSessionHits} 下之後決定大方少少`,
+              date: new Date().toISOString()
+            });
+            saveState();
+            finishBurn(`已送走小人並幫「${active.person.name}」加返 ${state.settings.lowWeight} 分，大人有大量！`);
+          };
+        }
+      }
+    );
+  };
 }
 
 function renderTierGuide() {

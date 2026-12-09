@@ -12,6 +12,16 @@ export const CALL_ACTIONS = Object.freeze({
   block: { id: "block", title: "應封鎖來電", badge: "封鎖", icon: "🚫", color: "#e53935" }
 });
 
+export const VILLAIN_CHANTS = Object.freeze([
+  "打你個小人頭，等你成日冇覺好瞓！",
+  "打你個小人嘴，講完壞話即時生痱滋！",
+  "打你個小人手，做乜嘢都甩甩漏漏！",
+  "打你個小人腳，行路次次踩中水氹！",
+  "打你個小人眼，有好嘢都睇唔到！",
+  "打走小人消消氣，貴人即刻嚟幫手！",
+  "啪啪啪！所有唔開心全部散晒！"
+]);
+
 export const DEED_KINDS = Object.freeze({
   good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "💚" },
   bad: { id: "bad", title: "壞事", actionLabel: "扣分（記過）", icon: "💢" }
@@ -89,7 +99,7 @@ export const RANK_TIERS = Object.freeze([
   {
     rank: 2,
     id: "petty",
-    title: "有啲小氣",
+    title: "有啲嬲",
     subtitle: "開始扣分，記落小器簿！",
     rangeText: "-3 至 -9 分",
     min: -9,

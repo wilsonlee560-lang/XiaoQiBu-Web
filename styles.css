@@ -140,7 +140,7 @@ html, body {
   padding-top: 8px;
   padding-bottom: calc(8px + var(--safe-bottom));
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .tab-btn {
@@ -937,3 +937,107 @@ html, body {
 .good-text { color: var(--green); }
 .bad-text { color: var(--red); }
 .muted-text { color: var(--text-secondary); }
+
+/* 打小人樣式 */
+.chant-banner {
+  background: rgba(245, 124, 0, 0.14);
+  border: 1px solid rgba(245, 124, 0, 0.32);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.villain-paper {
+  position: relative;
+  width: 100%;
+  border-radius: 22px;
+  border: 2px solid rgba(210, 42, 42, 0.65);
+  background: linear-gradient(180deg, #fde98f 0%, #f5cb57 100%);
+  color: #1c1c1e;
+  padding: 26px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, background 0.3s ease;
+  overflow: hidden;
+}
+
+.villain-paper.hit {
+  transform: translate(-4px, 4px) scale(0.97);
+}
+
+.villain-paper.burning {
+  background: linear-gradient(180deg, #ff8a00 0%, #d32f2f 100%);
+  color: #ffffff;
+}
+
+.villain-paper-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 5px;
+  color: #b71c1c;
+}
+
+.villain-paper.burning .villain-paper-label {
+  color: #ffffff;
+}
+
+.villain-emoji {
+  font-size: 62px;
+  line-height: 1.1;
+  transition: transform 0.12s ease;
+}
+
+.villain-paper.hit .villain-emoji {
+  transform: scale(0.84) rotate(-8deg);
+}
+
+.villain-hit-pill {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #b71c1c;
+  background: rgba(255, 255, 255, 0.45);
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+.villain-paper.burning .villain-hit-pill {
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.slipper-overlay {
+  position: absolute;
+  right: 22px;
+  top: 18px;
+  font-size: 56px;
+  opacity: 0.35;
+  transform: rotate(18deg);
+  transition: transform 0.1s ease, opacity 0.1s ease;
+  pointer-events: none;
+}
+
+.villain-paper.hit .slipper-overlay {
+  opacity: 1;
+  transform: translate(-38px, 34px) rotate(-36deg) scale(1.12);
+}
+
+.impact-burst {
+  position: absolute;
+  left: 24px;
+  top: 28px;
+  font-size: 24px;
+  font-weight: 900;
+  color: #d32f2f;
+  pointer-events: none;
+}
