@@ -199,13 +199,15 @@ export function parseVCard(vcfText) {
     const line = rawLine.trim();
     if (!line) continue;
     if (/^BEGIN:VCARD$/i.test(line)) {
-      current = { name: "", phoneNumbers: [] };
+      current = { name: "", nickname: "", birthday: "", phoneNumbers: [] };
       continue;
     }
     if (/^END:VCARD$/i.test(line)) {
       if (current && (current.name || current.phoneNumbers.length > 0)) {
         cards.push({
           name: current.name || "未命名聯絡人",
+          nickname: current.nickname || "",
+          birthday: current.birthday || "",
           phoneNumbers: [...new Set(current.phoneNumbers)]
         });
       }
@@ -231,6 +233,15 @@ export function parseVCard(vcfText) {
       const parts = valPart.split(";").map((p) => p.trim()).filter(Boolean);
       if (parts.length > 0) {
         current.name = parts.slice(0, 2).join("");
+      }
+    } else if (fieldName === "NICKNAME" && valPart) {
+      current.nickname = valPart;
+    } else if (fieldName === "BDAY" && valPart) {
+      const cleanDate = valPart.split("T")[0].trim();
+      if (/^\d{8}$/.test(cleanDate)) {
+        current.birthday = `${cleanDate.slice(0, 4)}-${cleanDate.slice(4, 6)}-${cleanDate.slice(6, 8)}`;
+      } else {
+        current.birthday = cleanDate;
       }
     } else if (fieldName === "TEL" && valPart) {
       const cleanedTel = valPart.replace(/[^\d+\-() ]/g, "").trim();
@@ -364,6 +375,8 @@ export function createSampleData() {
   const p1 = {
     id: "sample-p1",
     name: "阿明",
+    nickname: "遲到王",
+    birthday: "1995年3月18日",
     relationship: "同事",
     avatarEmoji: "😎",
     note: "同組做 Project，功過有時參半",
@@ -372,6 +385,8 @@ export function createSampleData() {
   const p2 = {
     id: "sample-p2",
     name: "嘉欣",
+    nickname: "救命恩人",
+    birthday: "1996年11月4日",
     relationship: "死黨",
     avatarEmoji: "🥰",
     note: "由細玩到大，次次有事都第一時間撐",
@@ -380,6 +395,8 @@ export function createSampleData() {
   const p3 = {
     id: "sample-p3",
     name: "陳先生",
+    nickname: "半夜DJ",
+    birthday: "1988年7月22日",
     relationship: "鄰居",
     avatarEmoji: "😤",
     note: "成日半夜嘈醒人，記住佢先",
@@ -462,4 +479,15 @@ export function createSampleData() {
   ];
 
   return { people: [p1, p2, p3], events };
+}
+
+export function zoneChant(relX, relY, hitIndex = 0) {
+  if (relY < 0.24) return "打你個小人頭，等你成日冇覺好瞓！";
+  if (relY < 0.34) return "打你個小人嘴，講完壞話即時生痱滋！";
+  if (relY < 0.62 && (relX < 0.30 || relX > 0.70)) {
+    return "打你個小人手，做乜嘢都甩甩漏漏！";
+  }
+  if (relY >= 0.72) return "打你個小人腳，行路次次踩中水氹！";
+  const idx = Math.abs(Math.floor(hitIndex)) % VILLAIN_CHANTS.length;
+  return VILLAIN_CHANTS[idx];
 }

@@ -15,7 +15,8 @@ import {
   parseVCard,
   pointsFor,
   ratioDescriptions,
-  sanitizeSettings
+  sanitizeSettings,
+  zoneChant
 } from "./core.js";
 
 const STORAGE_KEY = "xiaoqibu_web_state_v1";
@@ -36,6 +37,7 @@ const ui = {
   showTierGuide: false,
   villainTargetId: null,
   villainCustomName: "無名小人",
+  villainCustomBirthday: "",
   villainCustomPhoto: "",
   villainSessionHits: 0,
   villainChant: "揀好對象，撳落去或者用拖鞋大力拍落小人紙公仔！",
@@ -173,6 +175,21 @@ function levelBadgeHtml(kind, level) {
   const color = isGood ? "var(--green)" : "var(--red)";
   const bg = isGood ? "rgba(34,169,86,0.14)" : "rgba(229,57,53,0.14)";
   return `<span class="level-badge" style="color:${color};background:${bg}">${DEED_LEVELS[level].title}${DEED_KINDS[kind].title}</span>`;
+}
+
+function personAvatarHtml(person, size = 24) {
+  if (person && person.facePhoto) {
+    return `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`;
+  }
+  return `<span style="font-size:${size}px;line-height:1">${person?.avatarEmoji || "🙂"}</span>`;
+}
+
+function personInlineBadgeHtml(person) {
+  if (!person) return "";
+  if (person.facePhoto) {
+    return `<img src="${person.facePhoto}" alt="" style="width:15px;height:15px;border-radius:50%;object-fit:cover;vertical-align:-2px;margin-right:3px" />${escapeHtml(person.name)}`;
+  }
+  return `${person.avatarEmoji} ${escapeHtml(person.name)}`;
 }
 
 function render() {
@@ -364,6 +381,7 @@ function renderPeopleList() {
       if (!q) return true;
       return (
         person.name.toLowerCase().includes(q) ||
+        (person.nickname || "").toLowerCase().includes(q) ||
         person.relationship.toLowerCase().includes(q) ||
         (person.note || "").toLowerCase().includes(q)
       );
@@ -394,12 +412,12 @@ function renderPeopleList() {
       </div>
       <div class="summary-tile">
         <div class="summary-label good-text">頭號貴人</div>
-        <div class="summary-value">${topBenefactor ? `${topBenefactor.person.avatarEmoji} ${escapeHtml(topBenefactor.person.name)}` : "從缺"}</div>
+        <div class="summary-value">${topBenefactor ? personInlineBadgeHtml(topBenefactor.person) : "從缺"}</div>
         <div class="summary-sub">${topBenefactor ? `${formatSigned(topBenefactor.stats.score)} 分` : "未有正分"}</div>
       </div>
       <div class="summary-tile">
         <div class="summary-label bad-text">小器榜首</div>
-        <div class="summary-value">${topGrudge ? `${topGrudge.person.avatarEmoji} ${escapeHtml(topGrudge.person.name)}` : "從缺"}</div>
+        <div class="summary-value">${topGrudge ? personInlineBadgeHtml(topGrudge.person) : "從缺"}</div>
         <div class="summary-sub">${topGrudge ? `${formatSigned(topGrudge.stats.score)} 分` : "天下太平"}</div>
       </div>
     </div>
@@ -439,10 +457,11 @@ function renderPeopleList() {
                 ({ person, stats }, idx) => `
               <div class="person-row" data-person-id="${person.id}">
                 <div class="rank-num-pill ${stats.score < 0 ? "top-grudge" : stats.score > 0 ? "top-good" : ""}">#${idx + 1}</div>
-                <div class="avatar-circle" style="background:${stats.tier.color}22">${person.avatarEmoji}</div>
+                <div class="avatar-circle" style="background:${stats.tier.color}22">${personAvatarHtml(person, 24)}</div>
                 <div class="person-info">
                   <div class="person-name-line">
                     <span class="person-name">${escapeHtml(person.name)}</span>
+                    ${person.nickname ? `<span class="aka-tag">aka ${escapeHtml(person.nickname)}</span>` : ""}
                     <span class="rel-pill">${escapeHtml(person.relationship)}</span>
                   </div>
                   <div class="person-meta">
@@ -629,18 +648,29 @@ function renderLedgerBook() {
             }
           </div>
           <div class="ledger-portrait-box">
-            <div class="ledger-portrait-frame">${portraitHtml}</div>
-            <span style="font-size:10px;opacity:0.62">樣貌 / 畫像</span>
+            <label class="ledger-portrait-frame" style="cursor:pointer" title="撳呢度換相片頭像">
+              ${portraitHtml}
+              <input id="ledger-photo-input" type="file" accept="image/*" style="display:none" />
+            </label>
+            <label for="ledger-photo-input" class="chip" style="font-size:10px;padding:3px 7px;cursor:pointer">
+              📷 ${person.facePhoto ? "換頭像" : "加相片"}
+            </label>
           </div>
         </div>
 
-        <!-- 3. Who / Relationship / Call / Villain Hits Grid -->
+        <!-- 3. Who / Nickname / Birthday / Relationship / Call Grid -->
         <div class="ledger-grid-2">
           <div class="ledger-cell">
             <div><span class="ledger-en">WHO</span><span class="ledger-zh">是誰</span></div>
-            <div class="ledger-val">${person.avatarEmoji} ${escapeHtml(person.name)}</div>
-            <div style="margin-top:7px"><span class="ledger-en">RELATIONSHIP</span><span class="ledger-zh">關係</span></div>
-            <div class="ledger-val" style="font-size:13px">${escapeHtml(person.relationship)}</div>
+            <div class="ledger-val">${escapeHtml(person.name)}</div>
+            <div style="margin-top:5px"><span class="ledger-en">NICKNAME</span><span class="ledger-zh">暱稱</span></div>
+            <div class="ledger-val" style="font-size:12px">
+              ${person.nickname ? `aka ${escapeHtml(person.nickname)}` : `<span style="opacity:0.45">未填（aka ...）</span>`}
+            </div>
+            <div style="margin-top:5px"><span class="ledger-en">BIRTHDAY & REL</span><span class="ledger-zh">生日 · 關係</span></div>
+            <div class="ledger-val" style="font-size:12px">
+              ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
+            </div>
           </div>
           <div class="ledger-cell">
             <div><span class="ledger-en">CALL POLICY</span><span class="ledger-zh">來電管理</span></div>
@@ -732,6 +762,21 @@ function renderLedgerBook() {
   };
 
   document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
+  const ledgerPhotoInput = document.getElementById("ledger-photo-input");
+  if (ledgerPhotoInput) {
+    ledgerPhotoInput.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        person.facePhoto = await fileToFaceDataUrl(file);
+        saveState();
+        render();
+        showToast("已更新相片頭像 📷");
+      } catch (err) {
+        alert(err?.message || "讀取相片失敗，請試另一張。");
+      }
+    };
+  }
   const copyPhoneBtn = document.getElementById("detail-copy-phone");
   if (copyPhoneBtn) {
     copyPhoneBtn.onclick = async () => {
@@ -815,7 +860,7 @@ function eventRowHtml(ev, showPerson) {
       <div class="event-body">
         <div class="event-top">
           <div class="event-badges">
-            ${person ? `<span class="rel-pill" style="color:var(--text);font-weight:700">${person.avatarEmoji} ${escapeHtml(person.name)}</span>` : ""}
+            ${person ? `<span class="rel-pill" style="color:var(--text);font-weight:700">${personInlineBadgeHtml(person)}</span>` : ""}
             ${levelBadgeHtml(ev.kind, ev.level)}
           </div>
           <div class="event-delta ${isGood ? "good-text" : "bad-text"}">${formatSigned(pts)}</div>
@@ -902,7 +947,24 @@ function renderTimeline() {
   bindEventRowClicks();
 }
 
-function paperDollHtml(name, tierTitle, scoreText, photo) {
+function slipperSvgHtml() {
+  return `
+    <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+      <!-- Outsole: rounded front toe on LEFT (x=4..30), heel on RIGHT (x=88..108) -->
+      <path d="M 18 10 C 6 12, 4 20, 4 27 C 4 36, 8 44, 22 45 C 44 47, 74 44, 96 42 C 106 41, 108 34, 108 27 C 108 19, 105 13, 95 12 C 74 10, 42 7, 18 10 Z"
+        fill="#1e88e5" stroke="#0d47a1" stroke-width="2.5" />
+      <!-- Inner footbed highlight -->
+      <path d="M 22 15 C 12 16, 10 21, 10 27 C 10 33, 13 39, 24 40 C 44 41, 72 39, 92 37 C 99 36, 101 32, 101 27 C 101 21, 99 17, 91 16 C 72 15, 44 13, 22 15 Z"
+        fill="#64b5f6" opacity="0.55" />
+      <!-- Traditional slipper strap across vamp -->
+      <path d="M 38 9 C 34 20, 34 34, 38 46 L 56 46 C 52 34, 52 20, 56 9 Z"
+        fill="#ffffff" stroke="#0d47a1" stroke-width="2" />
+      <path d="M 43 13 C 40 22, 40 32, 43 42" fill="none" stroke="#1e88e5" stroke-width="2.5" stroke-linecap="round" />
+    </svg>
+  `;
+}
+
+function paperDollHtml(name, birthdayText, nicknameText, photo) {
   const dollPath =
     "M 127 86 C 154 92, 188 114, 192 146 C 194 162, 174 170, 166 154 C 160 140, 150 132, 144 138 C 144 166, 150 204, 158 236 C 162 254, 134 260, 126 240 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 240 C 86 260, 58 254, 62 236 C 70 204, 76 166, 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 A 38 38 0 1 1 127 86 Z";
 
@@ -940,7 +1002,7 @@ function paperDollHtml(name, tierTitle, scoreText, photo) {
     `;
 
   return `
-    <div class="paper-doll-stage">
+    <div id="vh-doll-stage" class="paper-doll-stage">
       <svg class="paper-doll-svg" viewBox="0 0 220 266" aria-hidden="true">
         <path d="${dollPath}" transform="translate(6, 5)" fill="#d83e40" />
         <path d="${dollPath}" fill="#fdc948" stroke="#d83e40" stroke-width="3.5" stroke-linejoin="round" />
@@ -948,8 +1010,8 @@ function paperDollHtml(name, tierTitle, scoreText, photo) {
       </svg>
       <div class="paper-doll-vertical-text">
         <div class="paper-doll-vcol name-col" id="vh-name-col">${escapeHtml(name)}</div>
-        <div class="paper-doll-vcol">${escapeHtml(tierTitle)}</div>
-        <div class="paper-doll-vcol">${escapeHtml(scoreText)}</div>
+        <div class="paper-doll-vcol" id="vh-bday-col">${escapeHtml(birthdayText)}</div>
+        <div class="paper-doll-vcol" id="vh-nick-col">${escapeHtml(nicknameText)}</div>
       </div>
     </div>
   `;
@@ -993,9 +1055,15 @@ function renderVillainHitting() {
 
   const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
   const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
-  const tierTitle = active ? active.stats.tier.title : "自由模式";
-  const scoreBadge = active ? `${formatSigned(active.stats.score)}分` : "吉時";
-  const targetScoreText = active ? `目前：${formatSigned(active.stats.score)} 分（${active.stats.tier.title}）` : "自由減壓模式";
+  const birthdayDisplay = active
+    ? (active.person.birthday || "吉時生辰")
+    : (ui.villainCustomBirthday.trim() || "吉時生辰");
+  const nicknameDisplay = active
+    ? (active.person.nickname ? `aka${active.person.nickname}` : "小人替身")
+    : "小人替身";
+  const targetSubText = active
+    ? `${active.person.nickname ? `aka ${active.person.nickname} · ` : ""}${active.person.birthday ? `🎂 ${active.person.birthday}` : "撳小人任何部位用拖鞋鞋頭打落去！"}`
+    : "撳小人任何部位用拖鞋鞋頭打落去！";
 
   mainEl.innerHTML = `
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -1006,11 +1074,12 @@ function renderVillainHitting() {
               ${sorted
                 .map(
                   ({ person, stats }) =>
-                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${person.avatarEmoji} ${escapeHtml(person.name)}（${formatSigned(stats.score)} 分・${stats.tier.title}）</option>`
+                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${person.avatarEmoji} ${escapeHtml(person.name)}${person.nickname ? ` (aka ${escapeHtml(person.nickname)})` : ""}（${stats.tier.title}）</option>`
                 )
                 .join("")}
             </select>`
-          : `<input class="input" id="vh-custom-name" placeholder="輸入想打嘅對象稱呼" value="${escapeHtml(ui.villainCustomName)}" />`
+          : `<input class="input" id="vh-custom-name" placeholder="輸入想打嘅對象稱呼" value="${escapeHtml(ui.villainCustomName)}" />
+             <input class="input" id="vh-custom-bday" placeholder="對方生日（選填，例如 1995年8月15日）" value="${escapeHtml(ui.villainCustomBirthday)}" />`
       }
     </div>
 
@@ -1019,14 +1088,15 @@ function renderVillainHitting() {
       <span id="vh-chant-text">${escapeHtml(ui.villainChant)}</span>
     </div>
 
-    <button type="button" id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}">
-      <div class="slipper-overlay">🩴</div>
+    <div id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}" role="button" tabindex="0">
+      <div id="vh-slipper" class="slipper-striker">${slipperSvgHtml()}</div>
+      <div id="vh-slap-ring" class="slap-ring" style="display:none"></div>
       <div id="vh-burst" class="impact-burst" style="display:none">💥 啪！</div>
       <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "黃 紙 小 人"}</div>
-      ${paperDollHtml(targetName, tierTitle, scoreBadge, facePhoto)}
-      <div style="font-size:12px;font-weight:700;opacity:0.85">${escapeHtml(targetScoreText)}</div>
+      ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto)}
+      <div style="font-size:12px;font-weight:700;opacity:0.85">${escapeHtml(targetSubText)}</div>
       <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
-    </button>
+    </div>
 
     <div class="photo-action-row">
       <label class="chip" style="cursor:pointer">
@@ -1070,6 +1140,15 @@ function renderVillainHitting() {
     };
   }
 
+  const customBdayInput = document.getElementById("vh-custom-bday");
+  if (customBdayInput) {
+    customBdayInput.oninput = (e) => {
+      ui.villainCustomBirthday = e.target.value;
+      const bdayCol = document.getElementById("vh-bday-col");
+      if (bdayCol) bdayCol.textContent = ui.villainCustomBirthday.trim() || "吉時生辰";
+    };
+  }
+
   document.getElementById("vh-photo-input").onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1102,6 +1181,9 @@ function renderVillainHitting() {
   }
 
   const paperEl = document.getElementById("vh-paper");
+  const slipperEl = document.getElementById("vh-slipper");
+  const slapRingEl = document.getElementById("vh-slap-ring");
+  const dollStageEl = document.getElementById("vh-doll-stage");
   const burstEl = document.getElementById("vh-burst");
   const chantEl = document.getElementById("vh-chant-text");
   const sessionPillEl = document.getElementById("vh-session-pill");
@@ -1111,7 +1193,15 @@ function renderVillainHitting() {
   let hitTimer = null;
   let burstTimer = null;
 
-  const doHit = () => {
+  const fallbackSpots = [
+    [0.5, 0.2],
+    [0.5, 0.48],
+    [0.2, 0.52],
+    [0.8, 0.52],
+    [0.42, 0.84]
+  ];
+
+  const doHit = (clientX = null, clientY = null) => {
     if (ui.villainIsBurning) return;
     if (navigator.vibrate) navigator.vibrate(35);
 
@@ -1122,29 +1212,81 @@ function renderVillainHitting() {
       if (totalCountEl) totalCountEl.textContent = `${active.person.villainHitCount} 下`;
     }
 
-    ui.villainChant = VILLAIN_CHANTS[(ui.villainSessionHits - 1) % VILLAIN_CHANTS.length];
+    const paperRect = paperEl.getBoundingClientRect();
+    let tapX;
+    let tapY;
+    let relX = 0.5;
+    let relY = 0.5;
+
+    if (clientX !== null && clientY !== null) {
+      tapX = Math.min(Math.max(clientX - paperRect.left, 18), paperRect.width - 18);
+      tapY = Math.min(Math.max(clientY - paperRect.top, 24), paperRect.height - 18);
+      if (dollStageEl) {
+        const dollRect = dollStageEl.getBoundingClientRect();
+        relX = Math.min(Math.max((clientX - dollRect.left) / Math.max(dollRect.width, 1), 0), 1);
+        relY = Math.min(Math.max((clientY - dollRect.top) / Math.max(dollRect.height, 1), 0), 1);
+      }
+    } else if (dollStageEl) {
+      const dollRect = dollStageEl.getBoundingClientRect();
+      const spot = fallbackSpots[(ui.villainSessionHits - 1) % fallbackSpots.length];
+      relX = spot[0];
+      relY = spot[1];
+      tapX = dollRect.left - paperRect.left + dollRect.width * relX;
+      tapY = dollRect.top - paperRect.top + dollRect.height * relY;
+    } else {
+      tapX = paperRect.width * 0.5;
+      tapY = paperRect.height * 0.45;
+    }
+
+    ui.villainChant = zoneChant(relX, relY, ui.villainSessionHits - 1);
     if (chantEl) chantEl.textContent = ui.villainChant;
     if (sessionPillEl) sessionPillEl.textContent = `本次已打 ${ui.villainSessionHits} 下`;
     if (burnBtnEl) burnBtnEl.disabled = false;
+
+    // Position slipper so its front toe (x=14, y=27) lands directly on (tapX, tapY)
+    if (slipperEl) {
+      slipperEl.style.left = `${tapX - 14}px`;
+      slipperEl.style.top = `${tapY - 27}px`;
+      slipperEl.classList.remove("smack");
+    }
+    if (slapRingEl) {
+      slapRingEl.style.left = `${tapX}px`;
+      slapRingEl.style.top = `${tapY}px`;
+      slapRingEl.style.display = "none";
+    }
+    if (burstEl) {
+      burstEl.style.left = `${tapX}px`;
+      burstEl.style.top = `${tapY}px`;
+      burstEl.style.display = "block";
+    }
 
     clearTimeout(hitTimer);
     clearTimeout(burstTimer);
     paperEl.classList.remove("hit");
     requestAnimationFrame(() => {
       paperEl.classList.add("hit");
+      if (slipperEl) slipperEl.classList.add("smack");
+      if (slapRingEl) slapRingEl.style.display = "block";
     });
-    if (burstEl) burstEl.style.display = "block";
 
     hitTimer = setTimeout(() => {
       paperEl.classList.remove("hit");
     }, 120);
     burstTimer = setTimeout(() => {
       if (burstEl) burstEl.style.display = "none";
+      if (slapRingEl) slapRingEl.style.display = "none";
+      if (slipperEl) slipperEl.classList.remove("smack");
     }, 280);
   };
 
-  paperEl.onclick = doHit;
-  document.getElementById("vh-hit-btn").onclick = doHit;
+  paperEl.onclick = (e) => {
+    if (e.detail === 0) {
+      doHit(null, null);
+    } else {
+      doHit(e.clientX, e.clientY);
+    }
+  };
+  document.getElementById("vh-hit-btn").onclick = () => doHit(null, null);
 
   burnBtnEl.onclick = () => {
     if (ui.villainSessionHits === 0 || ui.villainIsBurning) return;
@@ -1396,11 +1538,15 @@ function renderSettings() {
         if (existing) {
           const prev = Array.isArray(existing.phoneNumbers) ? existing.phoneNumbers : [];
           existing.phoneNumbers = [...new Set([...prev, ...card.phoneNumbers])];
+          if (!existing.nickname && card.nickname) existing.nickname = card.nickname;
+          if (!existing.birthday && card.birthday) existing.birthday = card.birthday;
           merged += 1;
         } else {
           state.people.push({
             id: uid(),
             name: card.name,
+            nickname: card.nickname || "",
+            birthday: card.birthday || "",
             relationship: "朋友",
             avatarEmoji: "🙂",
             note: "",
@@ -1548,8 +1694,11 @@ modalBackdrop.onclick = (e) => {
 function openPersonModal(editingPerson) {
   const draft = {
     name: editingPerson?.name || "",
+    nickname: editingPerson?.nickname || "",
+    birthday: editingPerson?.birthday || "",
     relationship: editingPerson?.relationship || "朋友",
     avatarEmoji: editingPerson?.avatarEmoji || "🙂",
+    facePhoto: editingPerson?.facePhoto || "",
     note: editingPerson?.note || "",
     phoneNumbers: Array.isArray(editingPerson?.phoneNumbers) ? [...editingPerson.phoneNumbers] : [],
     newPhone: ""
@@ -1570,12 +1719,30 @@ function openPersonModal(editingPerson) {
           📇 揀選聯絡人卡片 (.vcf)
           <input id="pm-vcf" type="file" accept=".vcf,text/vcard" style="display:none" />
         </label>
-        <div class="muted-text" style="font-size:11px">喺 iPhone「聯絡人」按「分享聯絡人」儲存 .vcf 再匯入，即可自動填入名字同電話。</div>
+        <div class="muted-text" style="font-size:11px">喺 iPhone「聯絡人」按「分享聯絡人」儲存 .vcf 再匯入，即可自動填入名字、生日同電話。</div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">相片頭像</div>
+        <div class="avatar-upload-row">
+          <div class="avatar-preview-circle">
+            ${draft.facePhoto ? `<img src="${draft.facePhoto}" alt="頭像預覽" />` : draft.avatarEmoji}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;flex:1">
+            <label class="btn secondary" style="text-align:center;padding:8px 12px;font-size:13px">
+              📷 ${draft.facePhoto ? "更換相片頭像" : "加入相片做頭像"}
+              <input id="pm-face-photo" type="file" accept="image/*" style="display:none" />
+            </label>
+            ${draft.facePhoto ? `<button type="button" class="chip" id="pm-remove-photo" style="color:var(--red);align-self:flex-start">移除相片頭像</button>` : ""}
+          </div>
+        </div>
       </div>
 
       <div class="field-group">
         <div class="field-label">基本資料</div>
         <input class="input" id="pm-name" placeholder="對方稱呼 / 名字（必填）" value="${escapeHtml(draft.name)}" />
+        <input class="input" id="pm-nickname" placeholder="暱稱（例如：白痴仔、老細，會顯示為 aka ...）" value="${escapeHtml(draft.nickname)}" />
+        <input class="input" id="pm-birthday" placeholder="生日（例如：1995年8月15日，會寫喺黃紙人身上）" value="${escapeHtml(draft.birthday)}" />
         <input class="input" id="pm-rel" placeholder="關係（例如：同事、死黨）" value="${escapeHtml(draft.relationship)}" />
         <div class="chip-scroll">
           ${RELATIONSHIP_PRESETS.map(
@@ -1619,10 +1786,31 @@ function openPersonModal(editingPerson) {
       () => {
         document.getElementById("pm-cancel").onclick = closeModal;
         const nameEl = document.getElementById("pm-name");
+        const nickEl = document.getElementById("pm-nickname");
+        const bdayEl = document.getElementById("pm-birthday");
         const relEl = document.getElementById("pm-rel");
         const noteEl = document.getElementById("pm-note");
         const newPhoneEl = document.getElementById("pm-new-phone");
         const saveBtn = document.getElementById("pm-save");
+
+        document.getElementById("pm-face-photo").onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            draft.facePhoto = await fileToFaceDataUrl(file);
+            draw();
+          } catch (err) {
+            alert(err?.message || "讀取相片失敗，請試另一張。");
+          }
+        };
+
+        const rmPhotoBtn = document.getElementById("pm-remove-photo");
+        if (rmPhotoBtn) {
+          rmPhotoBtn.onclick = () => {
+            draft.facePhoto = "";
+            draw();
+          };
+        }
 
         document.getElementById("pm-vcf").onchange = (e) => {
           const file = e.target.files?.[0];
@@ -1633,6 +1821,8 @@ function openPersonModal(editingPerson) {
             if (cards.length > 0) {
               const first = cards[0];
               if (!draft.name.trim()) draft.name = first.name;
+              if (!draft.nickname.trim() && first.nickname) draft.nickname = first.nickname;
+              if (!draft.birthday.trim() && first.birthday) draft.birthday = first.birthday;
               draft.phoneNumbers = [...new Set([...draft.phoneNumbers, ...first.phoneNumbers])];
               draw();
               showToast(`已讀取「${first.name}」資料`);
@@ -1646,6 +1836,12 @@ function openPersonModal(editingPerson) {
         nameEl.oninput = (e) => {
           draft.name = e.target.value;
           saveBtn.disabled = !draft.name.trim();
+        };
+        nickEl.oninput = (e) => {
+          draft.nickname = e.target.value;
+        };
+        bdayEl.oninput = (e) => {
+          draft.birthday = e.target.value;
         };
         relEl.oninput = (e) => {
           draft.relationship = e.target.value;
@@ -1697,8 +1893,11 @@ function openPersonModal(editingPerson) {
           const cleanRel = draft.relationship.trim() || "其他";
           if (editingPerson) {
             editingPerson.name = cleanName;
+            editingPerson.nickname = draft.nickname.trim();
+            editingPerson.birthday = draft.birthday.trim();
             editingPerson.relationship = cleanRel;
             editingPerson.avatarEmoji = draft.avatarEmoji;
+            editingPerson.facePhoto = draft.facePhoto || "";
             editingPerson.note = draft.note.trim();
             editingPerson.phoneNumbers = draft.phoneNumbers;
             showToast("已更新對象資料");
@@ -1706,8 +1905,11 @@ function openPersonModal(editingPerson) {
             state.people.push({
               id: uid(),
               name: cleanName,
+              nickname: draft.nickname.trim(),
+              birthday: draft.birthday.trim(),
               relationship: cleanRel,
               avatarEmoji: draft.avatarEmoji,
+              facePhoto: draft.facePhoto || "",
               note: draft.note.trim(),
               phoneNumbers: draft.phoneNumbers,
               createdAt: new Date().toISOString()
