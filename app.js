@@ -1,0 +1,1165 @@
+import {
+  DEFAULT_SETTINGS,
+  DEED_KINDS,
+  DEED_LEVELS,
+  RANK_TIERS,
+  computePersonStats,
+  createSampleData,
+  formatSigned,
+  getTier,
+  getTierProgress,
+  offsetAdvice,
+  pointsFor,
+  ratioDescriptions,
+  sanitizeSettings
+} from "./core.js";
+
+const STORAGE_KEY = "xiaoqibu_web_state_v1";
+const RELATIONSHIP_PRESETS = ["朋友", "同事", "親戚", "伴侶", "同學", "鄰居", "上司", "其他"];
+const EMOJI_CHOICES = ["🙂", "😎", "🥰", "😇", "🤨", "😒", "😤", "😈", "🤡", "🦊", "🐱", "🐶"];
+
+const state = loadState();
+
+const ui = {
+  tab: "people", // people | timeline | settings
+  selectedPersonId: null,
+  search: "",
+  peopleFilter: "all", // all | good | neutral | grudge
+  sortOption: "lowest", // lowest | highest | recent | name
+  detailFilter: "all", // all | good | bad
+  timelineKind: "all", // all | good | bad
+  timelineLevel: "all", // all | high | medium | low
+  showTierGuide: false
+};
+
+const topBarEl = document.getElementById("top-bar");
+const mainEl = document.getElementById("main-content");
+const tabBarEl = document.getElementById("tab-bar");
+const modalBackdrop = document.getElementById("modal-backdrop");
+const modalSheet = document.getElementById("modal-sheet");
+const toastEl = document.getElementById("toast");
+let toastTimer = null;
+
+function uid() {
+  if (crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "id-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        people: Array.isArray(parsed.people) ? parsed.people : [],
+        events: Array.isArray(parsed.events) ? parsed.events : [],
+        settings: sanitizeSettings(parsed.settings)
+      };
+    }
+  } catch {
+    // ignore storage corruption
+  }
+  return {
+    people: [],
+    events: [],
+    settings: { ...DEFAULT_SETTINGS }
+  };
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2400);
+}
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("zh-HK", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function toLocalInputValue(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  const off = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - off).toISOString().slice(0, 16);
+}
+
+function scoreColorClass(score) {
+  if (score > 0) return "good-text";
+  if (score < 0) return "bad-text";
+  return "muted-text";
+}
+
+function tierBadgeHtml(tier) {
+  return `<span class="tier-badge" style="color:${tier.color};background:${tier.color}22;border-color:${tier.color}44">${tier.icon} ${escapeHtml(tier.title)}</span>`;
+}
+
+function levelBadgeHtml(kind, level) {
+  const isGood = kind === "good";
+  const color = isGood ? "var(--green)" : "var(--red)";
+  const bg = isGood ? "rgba(34,169,86,0.14)" : "rgba(229,57,53,0.14)";
+  return `<span class="level-badge" style="color:${color};background:${bg}">${DEED_LEVELS[level].title}${DEED_KINDS[kind].title}</span>`;
+}
+
+function render() {
+  renderTopBar();
+  renderMain();
+  renderTabBar();
+}
+
+function renderTopBar() {
+  if (ui.tab === "people" && ui.selectedPersonId) {
+    const person = state.people.find((p) => p.id === ui.selectedPersonId);
+    if (!person) {
+      ui.selectedPersonId = null;
+    } else {
+      topBarEl.innerHTML = `
+        <button class="icon-btn" id="btn-back">‹ 返回</button>
+        <h1 class="top-bar-title">${escapeHtml(person.name)}</h1>
+        <div class="top-bar-actions">
+          <button class="icon-btn" id="btn-edit-person">編輯</button>
+          <button class="icon-btn" id="btn-del-person" style="color:var(--red)">刪除</button>
+        </div>
+      `;
+      document.getElementById("btn-back").onclick = () => {
+        ui.selectedPersonId = null;
+        ui.detailFilter = "all";
+        render();
+      };
+      document.getElementById("btn-edit-person").onclick = () => openPersonModal(person);
+      document.getElementById("btn-del-person").onclick = () => {
+        if (confirm(`確定刪除「${person.name}」及佢所有事件記錄？`)) {
+          state.people = state.people.filter((p) => p.id !== person.id);
+          state.events = state.events.filter((e) => e.personId !== person.id);
+          saveState();
+          ui.selectedPersonId = null;
+          render();
+          showToast("已刪除人物");
+        }
+      };
+      return;
+    }
+  }
+
+  if (ui.tab === "settings" && ui.showTierGuide) {
+    topBarEl.innerHTML = `
+      <button class="icon-btn" id="btn-guide-back">‹ 返回</button>
+      <h1 class="top-bar-title">七大等級標準</h1>
+      <div style="width:60px"></div>
+    `;
+    document.getElementById("btn-guide-back").onclick = () => {
+      ui.showTierGuide = false;
+      render();
+    };
+    return;
+  }
+
+  const titleMap = {
+    people: "小器簿",
+    timeline: "大事記",
+    settings: "等級與設定"
+  };
+
+  let actions = "";
+  if (ui.tab === "people") {
+    actions = `
+      ${state.people.length > 0 ? `<button class="icon-btn" id="btn-quick-event">✏️ 記一筆</button>` : ""}
+      <button class="icon-btn primary" id="btn-add-person">＋ 新增對象</button>
+    `;
+  } else if (ui.tab === "timeline" && state.people.length > 0) {
+    actions = `<button class="icon-btn primary" id="btn-quick-event">＋ 記一筆</button>`;
+  }
+
+  topBarEl.innerHTML = `
+    <h1 class="top-bar-title">${titleMap[ui.tab]}</h1>
+    <div class="top-bar-actions">${actions}</div>
+  `;
+
+  const addPersonBtn = document.getElementById("btn-add-person");
+  if (addPersonBtn) addPersonBtn.onclick = () => openPersonModal(null);
+
+  const quickBtn = document.getElementById("btn-quick-event");
+  if (quickBtn) quickBtn.onclick = () => openEventModal({ defaultKind: "bad" });
+}
+
+function renderTabBar() {
+  const tabs = [
+    { id: "people", label: "小器簿", icon: "📒" },
+    { id: "timeline", label: "大事記", icon: "🕒" },
+    { id: "settings", label: "等級與設定", icon: "⚙️" }
+  ];
+  tabBarEl.innerHTML = tabs
+    .map(
+      (t) => `
+    <button class="tab-btn ${ui.tab === t.id ? "active" : ""}" data-tab="${t.id}">
+      <span class="tab-icon">${t.icon}</span>
+      <span>${t.label}</span>
+    </button>
+  `
+    )
+    .join("");
+
+  tabBarEl.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.onclick = () => {
+      ui.tab = btn.dataset.tab;
+      if (ui.tab !== "people") ui.selectedPersonId = null;
+      if (ui.tab !== "settings") ui.showTierGuide = false;
+      render();
+    };
+  });
+}
+
+function renderMain() {
+  if (ui.tab === "people") {
+    if (ui.selectedPersonId) {
+      const person = state.people.find((p) => p.id === ui.selectedPersonId);
+      if (person) {
+        renderPersonDetail(person);
+        return;
+      }
+    }
+    renderPeopleList();
+  } else if (ui.tab === "timeline") {
+    renderTimeline();
+  } else if (ui.showTierGuide) {
+    renderTierGuide();
+  } else {
+    renderSettings();
+  }
+}
+
+function renderPeopleList() {
+  if (state.people.length === 0) {
+    mainEl.innerHTML = `
+      <div class="card empty-state">
+        <div class="empty-emoji">📒</div>
+        <div class="empty-title">小器簿暫時空白</div>
+        <div class="empty-desc">記低邊個對你好、邊個蝦過你。好事升等、壞事降等，3 個低級好事才抵消 1 個中級壞事！</div>
+        <button class="btn primary" id="empty-add-person">新增第一個人物</button>
+        <button class="btn secondary" id="empty-sample-btn">加入示範資料睇效果</button>
+      </div>
+    `;
+    document.getElementById("empty-add-person").onclick = () => openPersonModal(null);
+    document.getElementById("empty-sample-btn").onclick = () => {
+      insertSample();
+    };
+    return;
+  }
+
+  const enriched = state.people.map((person) => ({
+    person,
+    stats: computePersonStats(person, state.events, state.settings)
+  }));
+
+  const topBenefactor = enriched
+    .filter((x) => x.stats.score > 0)
+    .sort((a, b) => b.stats.score - a.stats.score)[0] || null;
+
+  const topGrudge = enriched
+    .filter((x) => x.stats.score < 0)
+    .sort((a, b) => a.stats.score - b.stats.score)[0] || null;
+
+  const q = ui.search.trim().toLowerCase();
+  const filtered = enriched
+    .filter(({ person }) => {
+      if (!q) return true;
+      return (
+        person.name.toLowerCase().includes(q) ||
+        person.relationship.toLowerCase().includes(q) ||
+        (person.note || "").toLowerCase().includes(q)
+      );
+    })
+    .filter(({ stats }) => {
+      if (ui.peopleFilter === "good") return stats.score > 0;
+      if (ui.peopleFilter === "neutral") return stats.score === 0;
+      if (ui.peopleFilter === "grudge") return stats.score < 0;
+      return true;
+    })
+    .sort((a, b) => {
+      if (ui.sortOption === "lowest") {
+        if (a.stats.score !== b.stats.score) return a.stats.score - b.stats.score;
+      } else if (ui.sortOption === "highest") {
+        if (a.stats.score !== b.stats.score) return b.stats.score - a.stats.score;
+      } else if (ui.sortOption === "name") {
+        return a.person.name.localeCompare(b.person.name, "zh-HK");
+      }
+      return new Date(b.stats.lastUpdated) - new Date(a.stats.lastUpdated);
+    });
+
+  mainEl.innerHTML = `
+    <div class="summary-grid">
+      <div class="summary-tile">
+        <div class="summary-label" style="color:var(--blue)">記錄人數</div>
+        <div class="summary-value">${state.people.length} 人</div>
+        <div class="summary-sub">共 ${state.events.length} 件事</div>
+      </div>
+      <div class="summary-tile">
+        <div class="summary-label good-text">頭號貴人</div>
+        <div class="summary-value">${topBenefactor ? `${topBenefactor.person.avatarEmoji} ${escapeHtml(topBenefactor.person.name)}` : "從缺"}</div>
+        <div class="summary-sub">${topBenefactor ? `${formatSigned(topBenefactor.stats.score)} 分` : "未有正分"}</div>
+      </div>
+      <div class="summary-tile">
+        <div class="summary-label bad-text">小器榜首</div>
+        <div class="summary-value">${topGrudge ? `${topGrudge.person.avatarEmoji} ${escapeHtml(topGrudge.person.name)}` : "從缺"}</div>
+        <div class="summary-sub">${topGrudge ? `${formatSigned(topGrudge.stats.score)} 分` : "天下太平"}</div>
+      </div>
+    </div>
+
+    <div class="search-box">
+      <span>🔍</span>
+      <input id="search-input" type="search" placeholder="搜尋人名、關係或備註" value="${escapeHtml(ui.search)}" />
+    </div>
+
+    <div class="segmented" id="people-filter-seg">
+      ${[
+        ["all", "全部"],
+        ["good", "好人榜"],
+        ["neutral", "平手"],
+        ["grudge", "小器榜"]
+      ]
+        .map(([k, label]) => `<button class="seg-btn ${ui.peopleFilter === k ? "active" : ""}" data-filter="${k}">${label}</button>`)
+        .join("")}
+    </div>
+
+    <div class="toolbar-row">
+      <div class="section-title" style="margin:0">人物名單（${filtered.length}）</div>
+      <select class="select-pill" id="sort-select" aria-label="排序方式">
+        <option value="lowest" ${ui.sortOption === "lowest" ? "selected" : ""}>分數最低優先（最記仇）</option>
+        <option value="highest" ${ui.sortOption === "highest" ? "selected" : ""}>分數最高優先（最感恩）</option>
+        <option value="recent" ${ui.sortOption === "recent" ? "selected" : ""}>最近更新</option>
+        <option value="name" ${ui.sortOption === "name" ? "selected" : ""}>按名字排序</option>
+      </select>
+    </div>
+
+    ${
+      filtered.length === 0
+        ? `<div class="card empty-state"><div class="empty-title">搵唔到符合條件嘅人物</div></div>`
+        : `<div class="list-card">
+            ${filtered
+              .map(
+                ({ person, stats }) => `
+              <div class="person-row" data-person-id="${person.id}">
+                <div class="avatar-circle" style="background:${stats.tier.color}22">${person.avatarEmoji}</div>
+                <div class="person-info">
+                  <div class="person-name-line">
+                    <span class="person-name">${escapeHtml(person.name)}</span>
+                    <span class="rel-pill">${escapeHtml(person.relationship)}</span>
+                  </div>
+                  <div class="person-meta">
+                    ${tierBadgeHtml(stats.tier)}
+                    <span class="counts-text">功 ${stats.goodCount} · 過 ${stats.badCount}</span>
+                  </div>
+                </div>
+                <div class="score-col">
+                  <div class="score-num ${scoreColorClass(stats.score)}">${formatSigned(stats.score)}</div>
+                  <div class="score-unit">分</div>
+                </div>
+                <div class="quick-mini-actions">
+                  <button class="mini-round-btn good" data-quick-good="${person.id}" title="記好事">＋</button>
+                  <button class="mini-round-btn bad" data-quick-bad="${person.id}" title="記壞事">－</button>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
+          </div>`
+    }
+  `;
+
+  const searchInput = document.getElementById("search-input");
+  searchInput.oninput = (e) => {
+    ui.search = e.target.value;
+    const pos = searchInput.selectionStart;
+    renderPeopleList();
+    const nextInput = document.getElementById("search-input");
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    }
+  };
+
+  document.querySelectorAll("#people-filter-seg .seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      ui.peopleFilter = btn.dataset.filter;
+      renderPeopleList();
+    };
+  });
+
+  document.getElementById("sort-select").onchange = (e) => {
+    ui.sortOption = e.target.value;
+    renderPeopleList();
+  };
+
+  document.querySelectorAll("[data-person-id]").forEach((row) => {
+    row.onclick = (e) => {
+      if (e.target.closest("button")) return;
+      ui.selectedPersonId = row.dataset.personId;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-quick-good]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openEventModal({ preselectedPersonId: btn.dataset.quickGood, defaultKind: "good" });
+    };
+  });
+
+  document.querySelectorAll("[data-quick-bad]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openEventModal({ preselectedPersonId: btn.dataset.quickBad, defaultKind: "bad" });
+    };
+  });
+}
+
+function renderPersonDetail(person) {
+  const stats = computePersonStats(person, state.events, state.settings);
+  const prog = getTierProgress(stats.score);
+  const advice = offsetAdvice(stats.score, state.settings);
+
+  const visibleEvents = stats.events.filter((ev) => {
+    if (ui.detailFilter === "good") return ev.kind === "good";
+    if (ui.detailFilter === "bad") return ev.kind === "bad";
+    return true;
+  });
+
+  mainEl.innerHTML = `
+    <div class="hero-card" style="border: 1px solid ${stats.tier.color}44">
+      <div class="hero-top">
+        <div class="hero-avatar" style="background:${stats.tier.color}22">${person.avatarEmoji}</div>
+        <div style="flex:1;min-width:0">
+          <div class="person-name-line">
+            <span class="person-name" style="font-size:20px">${escapeHtml(person.name)}</span>
+            <span class="rel-pill">${escapeHtml(person.relationship)}</span>
+          </div>
+          <div style="margin-top:5px">${tierBadgeHtml(stats.tier)}</div>
+          <div class="muted-text" style="font-size:12px;margin-top:4px">${escapeHtml(stats.tier.subtitle)}</div>
+        </div>
+        <div style="text-align:right">
+          <div class="hero-score ${scoreColorClass(stats.score)}">${formatSigned(stats.score)}</div>
+          <div class="muted-text" style="font-size:11px">總分</div>
+        </div>
+      </div>
+
+      ${person.note ? `<div style="background:var(--fill);padding:9px 11px;border-radius:10px;font-size:13px;color:var(--text-secondary)">${escapeHtml(person.note)}</div>` : ""}
+
+      <div class="progress-wrap">
+        <div class="progress-labels">
+          <span>${prog.lower ? `距離跌落「${prog.lower.title}」尚餘 ${prog.toDowngrade} 分` : "已達最低等級"}</span>
+          <span style="color:${prog.higher ? prog.higher.color : stats.tier.color};font-weight:700">${prog.higher ? `差 ${prog.toUpgrade} 分升上「${prog.higher.title}」` : "已達最高等級！"}</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${Math.round(prog.ratio * 100)}%;background:${stats.tier.color}"></div>
+        </div>
+      </div>
+    </div>
+
+    ${
+      advice
+        ? `<div class="advice-card">
+            <div style="font-size:20px">⚖️</div>
+            <div>
+              <div class="advice-title">抵消計算提示</div>
+              <div class="advice-text">${escapeHtml(advice)}</div>
+            </div>
+          </div>`
+        : ""
+    }
+
+    <div class="action-pair">
+      <button class="big-action-btn good" id="detail-add-good">＋ 記一筆好事</button>
+      <button class="big-action-btn bad" id="detail-add-bad">－ 記一筆壞事</button>
+    </div>
+
+    <div class="card">
+      <div class="stats-pair">
+        <div>
+          <div class="stat-box-title good-text">好事（${stats.goodCount}）</div>
+          <div class="stat-pills">
+            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.high}</strong><span>高</span></div>
+            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.medium}</strong><span>中</span></div>
+            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.low}</strong><span>低</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="stat-box-title bad-text">壞事（${stats.badCount}）</div>
+          <div class="stat-pills">
+            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.high}</strong><span>高</span></div>
+            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.medium}</strong><span>中</span></div>
+            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.low}</strong><span>低</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="segmented" id="detail-filter-seg">
+      ${[
+        ["all", "全部"],
+        ["good", "好事"],
+        ["bad", "壞事"]
+      ]
+        .map(([k, label]) => `<button class="seg-btn ${ui.detailFilter === k ? "active" : ""}" data-df="${k}">${label}</button>`)
+        .join("")}
+    </div>
+
+    <div class="section-title">事件記錄（${visibleEvents.length}）</div>
+
+    ${
+      visibleEvents.length === 0
+        ? `<div class="card empty-state"><div class="empty-title">未有相關記錄</div><div class="empty-desc">撳上面嘅按鈕記低對方做過嘅好事或者壞事。</div></div>`
+        : `<div class="list-card">${visibleEvents.map((ev) => eventRowHtml(ev, false)).join("")}</div>`
+    }
+  `;
+
+  document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
+  document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
+
+  document.querySelectorAll("#detail-filter-seg .seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      ui.detailFilter = btn.dataset.df;
+      renderPersonDetail(person);
+    };
+  });
+
+  bindEventRowClicks();
+}
+
+function eventRowHtml(ev, showPerson) {
+  const isGood = ev.kind === "good";
+  const pts = pointsFor(ev.kind, ev.level, state.settings);
+  const person = showPerson ? state.people.find((p) => p.id === ev.personId) : null;
+
+  return `
+    <div class="event-row" data-event-id="${ev.id}">
+      <div class="event-icon" style="background:${isGood ? "rgba(34,169,86,0.14)" : "rgba(229,57,53,0.14)"}">
+        ${DEED_KINDS[ev.kind].icon}
+      </div>
+      <div class="event-body">
+        <div class="event-top">
+          <div class="event-badges">
+            ${person ? `<span class="rel-pill" style="color:var(--text);font-weight:700">${person.avatarEmoji} ${escapeHtml(person.name)}</span>` : ""}
+            ${levelBadgeHtml(ev.kind, ev.level)}
+          </div>
+          <div class="event-delta ${isGood ? "good-text" : "bad-text"}">${formatSigned(pts)}</div>
+        </div>
+        <div class="event-title">${escapeHtml(ev.title)}</div>
+        ${ev.note ? `<div class="event-note">${escapeHtml(ev.note)}</div>` : ""}
+        <div class="event-date">${formatDate(ev.date)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function bindEventRowClicks() {
+  document.querySelectorAll("[data-event-id]").forEach((row) => {
+    row.onclick = () => {
+      const ev = state.events.find((x) => x.id === row.dataset.eventId);
+      if (ev) openEventModal({ editingEvent: ev });
+    };
+  });
+}
+
+function renderTimeline() {
+  if (state.events.length === 0) {
+    mainEl.innerHTML = `
+      <div class="card empty-state">
+        <div class="empty-emoji">🕒</div>
+        <div class="empty-title">暫時未有任何事件記錄</div>
+        <div class="empty-desc">喺「小器簿」新增人物並記下好事或壞事，呢度就會顯示完整時間軸。</div>
+      </div>
+    `;
+    return;
+  }
+
+  const filtered = state.events
+    .filter((ev) => (ui.timelineKind === "all" ? true : ev.kind === ui.timelineKind))
+    .filter((ev) => (ui.timelineLevel === "all" ? true : ev.level === ui.timelineLevel))
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  mainEl.innerHTML = `
+    <div class="segmented" id="tl-kind-seg">
+      ${[
+        ["all", "全部"],
+        ["good", "好事"],
+        ["bad", "壞事"]
+      ]
+        .map(([k, label]) => `<button class="seg-btn ${ui.timelineKind === k ? "active" : ""}" data-tlk="${k}">${label}</button>`)
+        .join("")}
+    </div>
+
+    <div class="segmented" id="tl-level-seg">
+      ${[
+        ["all", "全部級別"],
+        ["high", "高級"],
+        ["medium", "中級"],
+        ["low", "低級"]
+      ]
+        .map(([k, label]) => `<button class="seg-btn ${ui.timelineLevel === k ? "active" : ""}" data-tll="${k}">${label}</button>`)
+        .join("")}
+    </div>
+
+    <div class="section-title">共 ${filtered.length} 筆記錄（點擊可編輯或刪除）</div>
+
+    ${
+      filtered.length === 0
+        ? `<div class="card empty-state"><div class="empty-title">搵唔到符合條件嘅事件</div></div>`
+        : `<div class="list-card">${filtered.map((ev) => eventRowHtml(ev, true)).join("")}</div>`
+    }
+  `;
+
+  document.querySelectorAll("#tl-kind-seg .seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      ui.timelineKind = btn.dataset.tlk;
+      renderTimeline();
+    };
+  });
+
+  document.querySelectorAll("#tl-level-seg .seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      ui.timelineLevel = btn.dataset.tll;
+      renderTimeline();
+    };
+  });
+
+  bindEventRowClicks();
+}
+
+function renderTierGuide() {
+  mainEl.innerHTML = `
+    <div class="card">
+      <div style="font-size:14px;color:var(--text-secondary);line-height:1.5">
+        每個對象最初由 <strong>0 分（普通路人）</strong> 開始。每次記低好事會加分並向高等級提升；記低壞事就會扣分並向下跌級。
+      </div>
+    </div>
+    <div class="card">
+      ${RANK_TIERS.map(
+        (t) => `
+        <div class="tier-ladder-row">
+          <div class="avatar-circle" style="width:40px;height:40px;font-size:20px;background:${t.color}22">${t.icon}</div>
+          <div style="flex:1">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="color:${t.color}">${escapeHtml(t.title)}</strong>
+              <span class="muted-text" style="font-size:12px;font-weight:700">${escapeHtml(t.rangeText)}</span>
+            </div>
+            <div class="muted-text" style="font-size:12px;margin-top:2px">${escapeHtml(t.subtitle)}</div>
+          </div>
+        </div>
+      `
+      ).join("")}
+    </div>
+  `;
+}
+
+function renderSettings() {
+  const ratios = ratioDescriptions(state.settings);
+  mainEl.innerHTML = `
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="open-tier-guide">
+      <div>
+        <div style="font-weight:700">🏆 查看七大等級標準與分數範圍</div>
+        <div class="muted-text" style="font-size:12px;margin-top:2px">睇晒由「世仇冤家」到「生死之交」嘅升級線</div>
+      </div>
+      <span class="muted-text" style="font-size:18px">›</span>
+    </div>
+
+    <div class="section-title">高中低分數權重</div>
+    <div class="card">
+      ${[
+        ["lowWeight", "低級事件分數"],
+        ["mediumWeight", "中級事件分數"],
+        ["highWeight", "高級事件分數"]
+      ]
+        .map(
+          ([key, label]) => `
+        <div class="stepper-row">
+          <div>
+            <div style="font-weight:600">${label}</div>
+            <div class="muted-text" style="font-size:12px">好事 +${state.settings[key]} / 壞事 -${state.settings[key]}</div>
+          </div>
+          <div class="stepper-ctrl">
+            <button class="stepper-btn" data-step="${key}:-1">－</button>
+            <strong style="min-width:44px;text-align:center">±${state.settings[key]}</strong>
+            <button class="stepper-btn" data-step="${key}:1">＋</button>
+          </div>
+        </div>
+      `
+        )
+        .join("")}
+      <div style="padding-top:10px;display:flex;flex-direction:column;gap:6px">
+        <div class="muted-text" style="font-size:12px">• ${escapeHtml(ratios.lowPerMedium)}</div>
+        <div class="muted-text" style="font-size:12px">• ${escapeHtml(ratios.mediumPerHigh)}</div>
+        <button class="btn secondary" id="btn-reset-weights" style="margin-top:6px">還原預設比例（低 1 / 中 3 / 高 9）</button>
+      </div>
+    </div>
+
+    <div class="section-title">資料與備份</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn secondary" id="btn-add-sample">✨ 加入示範人物與事件</button>
+      <button class="btn secondary" id="btn-export-json">📤 匯出 JSON 備份</button>
+      <label class="btn secondary" style="text-align:center;display:block">
+        📥 匯入 JSON 備份
+        <input id="input-import-json" type="file" accept="application/json" style="display:none" />
+      </label>
+      <button class="btn danger" id="btn-clear-all" ${state.people.length === 0 && state.events.length === 0 ? "disabled" : ""}>
+        🗑️ 清空所有記錄（${state.people.length} 人 / ${state.events.length} 件事）
+      </button>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:4px">📱 點樣放上 iPhone 主畫面當 App 用？</div>
+      <div class="muted-text" style="font-size:13px;line-height:1.55">
+        用 iPhone Safari 打開呢個網頁後，撳底部中間嘅 <strong>「分享」</strong> 按鈕，再揀 <strong>「加至主畫面」</strong>，就會有「小器簿」App 圖示，可以全螢幕離線使用，所有資料只會儲存在你部 iPhone 入面。
+      </div>
+    </div>
+  `;
+
+  document.getElementById("open-tier-guide").onclick = () => {
+    ui.showTierGuide = true;
+    render();
+  };
+
+  document.querySelectorAll("[data-step]").forEach((btn) => {
+    btn.onclick = () => {
+      const [key, deltaStr] = btn.dataset.step.split(":");
+      const next = Math.max(1, state.settings[key] + Number(deltaStr));
+      state.settings[key] = next;
+      saveState();
+      renderSettings();
+    };
+  });
+
+  document.getElementById("btn-reset-weights").onclick = () => {
+    state.settings = { ...DEFAULT_SETTINGS };
+    saveState();
+    renderSettings();
+    showToast("已還原預設權重 1 / 3 / 9");
+  };
+
+  document.getElementById("btn-add-sample").onclick = insertSample;
+  document.getElementById("btn-export-json").onclick = exportBackup;
+  document.getElementById("input-import-json").onchange = importBackup;
+  document.getElementById("btn-clear-all").onclick = () => {
+    if (confirm("確定刪除所有人物同事件記錄？此動作無法還原。")) {
+      state.people = [];
+      state.events = [];
+      saveState();
+      render();
+      showToast("已清空所有記錄");
+    }
+  };
+}
+
+function insertSample() {
+  const sample = createSampleData();
+  const existingIds = new Set(state.people.map((p) => p.id));
+  if (sample.people.some((p) => existingIds.has(p.id))) {
+    // Give unique IDs so user can insert multiple times if desired
+    const suffix = "-" + Date.now().toString(36);
+    const idMap = new Map();
+    for (const p of sample.people) {
+      const newId = p.id + suffix;
+      idMap.set(p.id, newId);
+      state.people.push({ ...p, id: newId });
+    }
+    for (const e of sample.events) {
+      state.events.push({ ...e, id: e.id + suffix, personId: idMap.get(e.personId) });
+    }
+  } else {
+    state.people.push(...sample.people);
+    state.events.push(...sample.events);
+  }
+  saveState();
+  ui.tab = "people";
+  render();
+  showToast("已加入 3 位示範人物");
+}
+
+function exportBackup() {
+  const payload = JSON.stringify({ exportedAt: new Date().toISOString(), ...state }, null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `xiaoqibu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("已匯出備份檔案");
+}
+
+function importBackup(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      if (!Array.isArray(parsed.people) || !Array.isArray(parsed.events)) {
+        throw new Error("格式不正確");
+      }
+      state.people = parsed.people;
+      state.events = parsed.events;
+      if (parsed.settings) state.settings = sanitizeSettings(parsed.settings);
+      saveState();
+      render();
+      showToast("已成功匯入備份");
+    } catch {
+      alert("匯入失敗：請確認係有效嘅小器簿 JSON 備份檔。");
+    }
+  };
+  reader.readAsText(file);
+}
+
+function openModal(html, onBind) {
+  modalSheet.innerHTML = `<div class="sheet-handle"></div>${html}`;
+  modalBackdrop.classList.remove("hidden");
+  modalBackdrop.setAttribute("aria-hidden", "false");
+  onBind();
+}
+
+function closeModal() {
+  modalBackdrop.classList.add("hidden");
+  modalBackdrop.setAttribute("aria-hidden", "true");
+  modalSheet.innerHTML = "";
+}
+
+modalBackdrop.onclick = (e) => {
+  if (e.target === modalBackdrop) closeModal();
+};
+
+function openPersonModal(editingPerson) {
+  const draft = {
+    name: editingPerson?.name || "",
+    relationship: editingPerson?.relationship || "朋友",
+    avatarEmoji: editingPerson?.avatarEmoji || "🙂",
+    note: editingPerson?.note || ""
+  };
+
+  function draw() {
+    openModal(
+      `
+      <div class="sheet-header">
+        <button class="text-btn" id="pm-cancel">取消</button>
+        <div class="sheet-title">${editingPerson ? "編輯對象資料" : "新增記錄對象"}</div>
+        <button class="text-btn bold" id="pm-save" ${draft.name.trim() ? "" : "disabled"}>儲存</button>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">基本資料</div>
+        <input class="input" id="pm-name" placeholder="對方稱呼 / 名字（必填）" value="${escapeHtml(draft.name)}" />
+        <input class="input" id="pm-rel" placeholder="關係（例如：同事、死黨）" value="${escapeHtml(draft.relationship)}" />
+        <div class="chip-scroll">
+          ${RELATIONSHIP_PRESETS.map(
+            (r) => `<button type="button" class="chip ${draft.relationship === r ? "active" : ""}" data-rel="${r}">${r}</button>`
+          ).join("")}
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">頭像 Emoji</div>
+        <div class="emoji-grid">
+          ${EMOJI_CHOICES.map(
+            (em) => `<button type="button" class="emoji-opt ${draft.avatarEmoji === em ? "active" : ""}" data-em="${em}">${em}</button>`
+          ).join("")}
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">備註</div>
+        <textarea class="textarea" id="pm-note" placeholder="備註（選填，例如性格特徵、底線）">${escapeHtml(draft.note)}</textarea>
+      </div>
+    `,
+      () => {
+        document.getElementById("pm-cancel").onclick = closeModal;
+        const nameEl = document.getElementById("pm-name");
+        const relEl = document.getElementById("pm-rel");
+        const noteEl = document.getElementById("pm-note");
+        const saveBtn = document.getElementById("pm-save");
+
+        nameEl.oninput = (e) => {
+          draft.name = e.target.value;
+          saveBtn.disabled = !draft.name.trim();
+        };
+        relEl.oninput = (e) => {
+          draft.relationship = e.target.value;
+        };
+        noteEl.oninput = (e) => {
+          draft.note = e.target.value;
+        };
+
+        modalSheet.querySelectorAll("[data-rel]").forEach((btn) => {
+          btn.onclick = () => {
+            draft.relationship = btn.dataset.rel;
+            draw();
+          };
+        });
+
+        modalSheet.querySelectorAll("[data-em]").forEach((btn) => {
+          btn.onclick = () => {
+            draft.avatarEmoji = btn.dataset.em;
+            draw();
+          };
+        });
+
+        saveBtn.onclick = () => {
+          const cleanName = draft.name.trim();
+          if (!cleanName) return;
+          const cleanRel = draft.relationship.trim() || "其他";
+          if (editingPerson) {
+            editingPerson.name = cleanName;
+            editingPerson.relationship = cleanRel;
+            editingPerson.avatarEmoji = draft.avatarEmoji;
+            editingPerson.note = draft.note.trim();
+            showToast("已更新對象資料");
+          } else {
+            state.people.push({
+              id: uid(),
+              name: cleanName,
+              relationship: cleanRel,
+              avatarEmoji: draft.avatarEmoji,
+              note: draft.note.trim(),
+              createdAt: new Date().toISOString()
+            });
+            showToast(`已新增「${cleanName}」`);
+          }
+          saveState();
+          closeModal();
+          render();
+        };
+      }
+    );
+  }
+
+  draw();
+}
+
+function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editingEvent = null } = {}) {
+  const lockedPersonId = preselectedPersonId || null;
+  const draft = {
+    personId: editingEvent?.personId || lockedPersonId || state.people[0]?.id || "",
+    kind: editingEvent?.kind || defaultKind,
+    level: editingEvent?.level || "low",
+    title: editingEvent?.title || "",
+    note: editingEvent?.note || "",
+    dateInput: toLocalInputValue(editingEvent?.date)
+  };
+
+  function draw() {
+    const targetPerson = state.people.find((p) => p.id === draft.personId);
+    const ratios = ratioDescriptions(state.settings);
+
+    let previewHtml = "";
+    if (targetPerson) {
+      const current = computePersonStats(targetPerson, state.events, state.settings).score;
+      const oldDelta = editingEvent ? pointsFor(editingEvent.kind, editingEvent.level, state.settings) : 0;
+      const newDelta = pointsFor(draft.kind, draft.level, state.settings);
+      const after = current - oldDelta + newDelta;
+      const beforeTier = getTier(current);
+      const afterTier = getTier(after);
+
+      previewHtml = `
+        <div class="preview-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="muted-text" style="font-size:13px">${escapeHtml(targetPerson.name)} 分數變化</span>
+            <strong style="font-size:16px">
+              ${formatSigned(current)} → <span class="${draft.kind === "good" ? "good-text" : "bad-text"}">${formatSigned(after)}</span>
+            </strong>
+          </div>
+          <div style="font-size:12px;font-weight:700;color:${afterTier.color}">
+            ${
+              beforeTier.id !== afterTier.id
+                ? `等級將會由「${beforeTier.title}」變成「${afterTier.title}」`
+                : `等級維持喺「${afterTier.title}」`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    const isGood = draft.kind === "good";
+    const tint = isGood ? "var(--green)" : "var(--red)";
+    const tintBg = isGood ? "rgba(34,169,86,0.12)" : "rgba(229,57,53,0.12)";
+
+    openModal(
+      `
+      <div class="sheet-header">
+        <button class="text-btn" id="em-cancel">取消</button>
+        <div class="sheet-title">${editingEvent ? "編輯事件" : "記低一筆"}</div>
+        <button class="text-btn bold" id="em-save" ${draft.title.trim() && targetPerson ? "" : "disabled"}>儲存</button>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">對象</div>
+        ${
+          lockedPersonId && targetPerson
+            ? `<div style="display:flex;justify-content:space-between;align-items:center">
+                <strong>${targetPerson.avatarEmoji} ${escapeHtml(targetPerson.name)}（${escapeHtml(targetPerson.relationship)}）</strong>
+                ${tierBadgeHtml(computePersonStats(targetPerson, state.events, state.settings).tier)}
+              </div>`
+            : `<select class="select" id="em-person">
+                ${state.people
+                  .map(
+                    (p) =>
+                      `<option value="${p.id}" ${p.id === draft.personId ? "selected" : ""}>${p.avatarEmoji} ${escapeHtml(p.name)}（${escapeHtml(p.relationship)}）</option>`
+                  )
+                  .join("")}
+              </select>`
+        }
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">事件性質</div>
+        <div class="segmented">
+          <button type="button" class="seg-btn ${draft.kind === "good" ? "active" : ""}" data-kind="good">💚 加分（好事）</button>
+          <button type="button" class="seg-btn ${draft.kind === "bad" ? "active" : ""}" data-kind="bad">💢 扣分（壞事）</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">嚴重 / 重要程度</div>
+        <div class="level-cards">
+          ${["low", "medium", "high"]
+            .map((lv) => {
+              const info = DEED_LEVELS[lv];
+              const pts = pointsFor(draft.kind, lv, state.settings);
+              const selected = draft.level === lv;
+              const hint = isGood ? info.goodHint : info.badHint;
+              return `
+                <button type="button" class="level-card" data-level="${lv}" style="${selected ? `border-color:${tint};background:${tintBg}` : ""}">
+                  <div>
+                    <div class="level-card-title">${selected ? "✓ " : ""}${info.title}${DEED_KINDS[draft.kind].title}</div>
+                    <div class="level-card-hint">${hint}</div>
+                  </div>
+                  <div class="level-card-pts" style="color:${tint};background:${tintBg}">${formatSigned(pts)}</div>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+        <div class="muted-text" style="font-size:12px">換算提示：${escapeHtml(ratios.lowPerMedium)}</div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">事件詳情</div>
+        <input class="input" id="em-title" placeholder="${isGood ? "做咗咩好事？（必填）" : "做咗咩壞事？（必填）"}" value="${escapeHtml(draft.title)}" />
+        <textarea class="textarea" id="em-note" placeholder="詳細經過或心情（選填）">${escapeHtml(draft.note)}</textarea>
+        <input class="input" id="em-date" type="datetime-local" value="${draft.dateInput}" />
+      </div>
+
+      ${previewHtml}
+
+      ${editingEvent ? `<button type="button" class="btn danger" id="em-delete">刪除此筆事件</button>` : ""}
+    `,
+      () => {
+        document.getElementById("em-cancel").onclick = closeModal;
+        const personSel = document.getElementById("em-person");
+        if (personSel) {
+          personSel.onchange = (e) => {
+            draft.personId = e.target.value;
+            draw();
+          };
+        }
+
+        modalSheet.querySelectorAll("[data-kind]").forEach((btn) => {
+          btn.onclick = () => {
+            draft.kind = btn.dataset.kind;
+            draw();
+          };
+        });
+
+        modalSheet.querySelectorAll("[data-level]").forEach((btn) => {
+          btn.onclick = () => {
+            draft.level = btn.dataset.level;
+            draw();
+          };
+        });
+
+        const titleEl = document.getElementById("em-title");
+        const noteEl = document.getElementById("em-note");
+        const dateEl = document.getElementById("em-date");
+        const saveBtn = document.getElementById("em-save");
+
+        titleEl.oninput = (e) => {
+          draft.title = e.target.value;
+          saveBtn.disabled = !draft.title.trim() || !draft.personId;
+        };
+        noteEl.oninput = (e) => {
+          draft.note = e.target.value;
+        };
+        dateEl.onchange = (e) => {
+          draft.dateInput = e.target.value;
+        };
+
+        const delBtn = document.getElementById("em-delete");
+        if (delBtn) {
+          delBtn.onclick = () => {
+            state.events = state.events.filter((x) => x.id !== editingEvent.id);
+            saveState();
+            closeModal();
+            render();
+            showToast("已刪除事件");
+          };
+        }
+
+        saveBtn.onclick = () => {
+          const cleanTitle = draft.title.trim();
+          if (!cleanTitle || !draft.personId) return;
+          const isoDate = draft.dateInput ? new Date(draft.dateInput).toISOString() : new Date().toISOString();
+
+          if (editingEvent) {
+            editingEvent.personId = draft.personId;
+            editingEvent.kind = draft.kind;
+            editingEvent.level = draft.level;
+            editingEvent.title = cleanTitle;
+            editingEvent.note = draft.note.trim();
+            editingEvent.date = isoDate;
+            showToast("已更新事件");
+          } else {
+            state.events.push({
+              id: uid(),
+              personId: draft.personId,
+              kind: draft.kind,
+              level: draft.level,
+              title: cleanTitle,
+              note: draft.note.trim(),
+              date: isoDate
+            });
+            showToast(draft.kind === "good" ? "已記下好事 💚" : "已記落小器簿 💢");
+          }
+          saveState();
+          closeModal();
+          render();
+        };
+      }
+    );
+  }
+
+  draw();
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+
+render();

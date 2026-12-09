@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_SETTINGS,
+  computePersonStats,
+  createSampleData,
+  getTier,
+  getTierProgress,
+  offsetAdvice,
+  pointsFor
+} from "../core.js";
+
+test("3 low-level good deeds exactly offset 1 medium-level bad deed", () => {
+  const medBad = pointsFor("bad", "medium", DEFAULT_SETTINGS);
+  const lowGood = pointsFor("good", "low", DEFAULT_SETTINGS);
+
+  assert.equal(medBad, -3);
+  assert.equal(lowGood, 1);
+  assert.equal(medBad + lowGood * 3, 0);
+});
+
+test("3 medium-level good deeds exactly offset 1 high-level bad deed", () => {
+  const highBad = pointsFor("bad", "high", DEFAULT_SETTINGS);
+  const medGood = pointsFor("good", "medium", DEFAULT_SETTINGS);
+
+  assert.equal(highBad, -9);
+  assert.equal(medGood, 3);
+  assert.equal(highBad + medGood * 3, 0);
+});
+
+test("rank tiers shift up on good deeds and drop down on bad deeds", () => {
+  assert.equal(getTier(0).id, "neutral");
+  assert.equal(getTier(-3).id, "petty");
+  assert.equal(getTier(-10).id, "blacklist");
+  assert.equal(getTier(-20).id, "archEnemy");
+  assert.equal(getTier(3).id, "kind");
+  assert.equal(getTier(10).id, "benefactor");
+  assert.equal(getTier(20).id, "soulmate");
+});
+
+test("offsetAdvice produces clear breakdown for negative scores", () => {
+  assert.equal(offsetAdvice(0), null);
+  assert.equal(offsetAdvice(5), null);
+  assert.match(offsetAdvice(-3), /3 個低級好事/);
+  assert.match(offsetAdvice(-4), /4 個低級好事/);
+});
+
+test("sample data calculates expected scores and tiers", () => {
+  const { people, events } = createSampleData();
+  const s1 = computePersonStats(people[0], events, DEFAULT_SETTINGS);
+  const s2 = computePersonStats(people[1], events, DEFAULT_SETTINGS);
+  const s3 = computePersonStats(people[2], events, DEFAULT_SETTINGS);
+
+  assert.equal(s1.score, 0);
+  assert.equal(s1.tier.id, "neutral");
+
+  assert.equal(s2.score, 12);
+  assert.equal(s2.tier.id, "benefactor");
+
+  assert.equal(s3.score, -12);
+  assert.equal(s3.tier.id, "blacklist");
+
+  const prog = getTierProgress(s1.score);
+  assert.equal(prog.toUpgrade, 3);
+});

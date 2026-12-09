@@ -1,0 +1,26 @@
+{
+  "name": "小器簿",
+  "short_name": "小器簿",
+  "description": "記低其他人對自己做過咩好同唔好的事，按高中低事件自動計分升降等級。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F2F2F7",
+  "theme_color": "#E8544E",
+  "lang": "zh-HK",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
