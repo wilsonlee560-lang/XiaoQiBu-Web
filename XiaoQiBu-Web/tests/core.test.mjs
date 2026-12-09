@@ -2,12 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SETTINGS,
+  UI_THEMES,
+  VILLAIN_CHANTS,
   computePersonStats,
   createSampleData,
+  getCallAction,
   getTier,
   getTierProgress,
   offsetAdvice,
-  pointsFor
+  parseVCard,
+  pointsFor,
+  sanitizeSettings
 } from "../core.js";
 
 test("3 low-level good deeds exactly offset 1 medium-level bad deed", () => {
@@ -31,11 +36,13 @@ test("3 medium-level good deeds exactly offset 1 high-level bad deed", () => {
 test("rank tiers shift up on good deeds and drop down on bad deeds", () => {
   assert.equal(getTier(0).id, "neutral");
   assert.equal(getTier(-3).id, "petty");
+  assert.equal(getTier(-3).title, "有啲嬲");
   assert.equal(getTier(-10).id, "blacklist");
   assert.equal(getTier(-20).id, "archEnemy");
   assert.equal(getTier(3).id, "kind");
   assert.equal(getTier(10).id, "benefactor");
   assert.equal(getTier(20).id, "soulmate");
+  assert.ok(VILLAIN_CHANTS.length >= 5);
 });
 
 test("offsetAdvice produces clear breakdown for negative scores", () => {
@@ -62,4 +69,36 @@ test("sample data calculates expected scores and tiers", () => {
 
   const prog = getTierProgress(s1.score);
   assert.equal(prog.toUpgrade, 3);
+});
+
+test("getCallAction triggers mute at blacklist and block at archEnemy by default", () => {
+  assert.equal(getCallAction(0, DEFAULT_SETTINGS).id, "none");
+  assert.equal(getCallAction(-5, DEFAULT_SETTINGS).id, "none");
+  assert.equal(getCallAction(-10, DEFAULT_SETTINGS).id, "mute");
+  assert.equal(getCallAction(-19, DEFAULT_SETTINGS).id, "mute");
+  assert.equal(getCallAction(-20, DEFAULT_SETTINGS).id, "block");
+  assert.equal(getCallAction(-35, DEFAULT_SETTINGS).id, "block");
+});
+
+test("parseVCard extracts iOS UTF-8 quoted-printable names and phone numbers", () => {
+  const sampleVcf = [
+    "BEGIN:VCARD",
+    "VERSION:3.0",
+    "FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=E9=99=B3=E5=A4=A7=E6=96=87",
+    "TEL;TYPE=CELL:+852 9123 4567",
+    "TEL;TYPE=HOME:2345 6789",
+    "END:VCARD"
+  ].join("\r\n");
+
+  const cards = parseVCard(sampleVcf);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].name, "陳大文");
+  assert.deepEqual(cards[0].phoneNumbers, ["+852 9123 4567", "2345 6789"]);
+});
+
+test("uiTheme supports modern and notebook themes safely", () => {
+  assert.ok(UI_THEMES.modern);
+  assert.ok(UI_THEMES.notebook);
+  assert.equal(sanitizeSettings({ uiTheme: "notebook" }).uiTheme, "notebook");
+  assert.equal(sanitizeSettings({ uiTheme: "invalid" }).uiTheme, "modern");
 });

@@ -25,8 +25,8 @@ const EMOJI_CHOICES = ["🙂", "😎", "🥰", "😇", "🤨", "😒", "😤", "
 const state = loadState();
 
 const ui = {
-  tab: "people", // people | timeline | villain | settings
-  selectedPersonId: null,
+  tab: "ranking", // ranking | book | timeline | villain | settings
+  bookPersonId: null,
   search: "",
   peopleFilter: "all", // all | good | neutral | grudge
   sortOption: "lowest", // lowest | highest | recent | name
@@ -47,48 +47,51 @@ const mainEl = document.getElementById("main-content");
 const tabBarEl = document.getElementById("tab-bar");
 const modalBackdrop = document.getElementById("modal-backdrop");
 const modalSheet = document.getElementById("modal-sheet");
-const pageFlipOverlay = document.getElementById("page-flip-overlay");
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
-let flipTimer = null;
-
-const TAB_ORDER = ["people", "timeline", "villain", "settings"];
+let ledgerFlipTimer = null;
 
 function applyThemeClass() {
   document.body.classList.toggle("theme-notebook", state.settings.uiTheme === "notebook");
 }
 
-function flipPageAndRender(direction, mutateFn) {
-  const isNotebook = state.settings.uiTheme === "notebook";
-  if (!isNotebook || !pageFlipOverlay) {
-    mutateFn();
+function getOrderedPeopleForBook() {
+  return state.people
+    .map((person) => ({
+      person,
+      stats: computePersonStats(person, state.events, state.settings)
+    }))
+    .sort((a, b) => {
+      if (a.stats.score !== b.stats.score) return a.stats.score - b.stats.score;
+      return new Date(b.stats.lastUpdated) - new Date(a.stats.lastUpdated);
+    });
+}
+
+function flipLedgerToPerson(nextPersonId, direction) {
+  const wrapEl = document.getElementById("ledger-book-wrap");
+  const sheetEl = document.getElementById("ledger-book-sheet");
+  if (!wrapEl || !sheetEl) {
+    ui.bookPersonId = nextPersonId;
+    ui.detailFilter = "all";
     render();
     return;
   }
 
-  const snapshotHtml = mainEl.innerHTML;
-  const scrollTop = window.scrollY || 0;
-  mutateFn();
+  const clone = sheetEl.cloneNode(true);
+  clone.removeAttribute("id");
+  clone.classList.add("ledger-flip-clone", direction === "backward" ? "flip-backward" : "flip-forward");
+
+  ui.bookPersonId = nextPersonId;
+  ui.detailFilter = "all";
   render();
-  window.scrollTo({ top: 0 });
 
-  clearTimeout(flipTimer);
-  pageFlipOverlay.innerHTML = "";
-  const sheet = document.createElement("div");
-  sheet.className = `page-flip-sheet ${direction === "backward" ? "flip-backward" : "flip-forward"}`;
-  sheet.innerHTML = `<div class="main-content" style="margin-top:-${scrollTop}px;padding-top:58px">${snapshotHtml}</div>`;
-  pageFlipOverlay.appendChild(sheet);
-  pageFlipOverlay.classList.remove("hidden");
-
-  mainEl.classList.remove("page-enter");
-  void mainEl.offsetWidth;
-  mainEl.classList.add("page-enter");
-
-  flipTimer = setTimeout(() => {
-    pageFlipOverlay.classList.add("hidden");
-    pageFlipOverlay.innerHTML = "";
-    mainEl.classList.remove("page-enter");
-  }, 530);
+  const newWrapEl = document.getElementById("ledger-book-wrap");
+  if (!newWrapEl) return;
+  clearTimeout(ledgerFlipTimer);
+  newWrapEl.appendChild(clone);
+  ledgerFlipTimer = setTimeout(() => {
+    clone.remove();
+  }, 490);
 }
 
 function uid() {
@@ -180,40 +183,6 @@ function render() {
 }
 
 function renderTopBar() {
-  if (ui.tab === "people" && ui.selectedPersonId) {
-    const person = state.people.find((p) => p.id === ui.selectedPersonId);
-    if (!person) {
-      ui.selectedPersonId = null;
-    } else {
-      topBarEl.innerHTML = `
-        <button class="icon-btn" id="btn-back">‹ 返回</button>
-        <h1 class="top-bar-title">${escapeHtml(person.name)}</h1>
-        <div class="top-bar-actions">
-          <button class="icon-btn" id="btn-edit-person">編輯</button>
-          <button class="icon-btn" id="btn-del-person" style="color:var(--red)">刪除</button>
-        </div>
-      `;
-      document.getElementById("btn-back").onclick = () => {
-        flipPageAndRender("backward", () => {
-          ui.selectedPersonId = null;
-          ui.detailFilter = "all";
-        });
-      };
-      document.getElementById("btn-edit-person").onclick = () => openPersonModal(person);
-      document.getElementById("btn-del-person").onclick = () => {
-        if (confirm(`確定刪除「${person.name}」及佢所有事件記錄？`)) {
-          state.people = state.people.filter((p) => p.id !== person.id);
-          state.events = state.events.filter((e) => e.personId !== person.id);
-          saveState();
-          ui.selectedPersonId = null;
-          render();
-          showToast("已刪除人物");
-        }
-      };
-      return;
-    }
-  }
-
   if (ui.tab === "settings" && ui.showTierGuide) {
     topBarEl.innerHTML = `
       <button class="icon-btn" id="btn-guide-back">‹ 返回</button>
@@ -221,15 +190,15 @@ function renderTopBar() {
       <div style="width:60px"></div>
     `;
     document.getElementById("btn-guide-back").onclick = () => {
-      flipPageAndRender("backward", () => {
-        ui.showTierGuide = false;
-      });
+      ui.showTierGuide = false;
+      render();
     };
     return;
   }
 
   const titleMap = {
-    people: "小器簿",
+    ranking: "小器排行榜",
+    book: "小器簿",
     timeline: "大事記",
     villain: "鵝頸橋打小人",
     settings: "等級與設定"
@@ -238,12 +207,24 @@ function renderTopBar() {
   const themeSwitchBtn = `<button class="icon-btn" id="btn-toggle-theme" title="切換介面風格">${state.settings.uiTheme === "notebook" ? "📖 線縫簿" : "📱 現代風"}</button>`;
 
   let actions = "";
-  if (ui.tab === "people") {
+  if (ui.tab === "ranking") {
     actions = `
       ${themeSwitchBtn}
       ${state.people.length > 0 ? `<button class="icon-btn" id="btn-quick-event">✏️ 記一筆</button>` : ""}
       <button class="icon-btn primary" id="btn-add-person">＋ 新增</button>
     `;
+  } else if (ui.tab === "book") {
+    const ordered = getOrderedPeopleForBook();
+    const activeEntry = ordered.find((x) => x.person.id === ui.bookPersonId) || ordered[0] || null;
+    if (activeEntry) {
+      actions = `
+        <button class="icon-btn" id="btn-edit-person">編輯</button>
+        <button class="icon-btn" id="btn-del-person" style="color:var(--red)">刪除</button>
+        <button class="icon-btn primary" id="btn-add-person">＋ 新增</button>
+      `;
+    } else {
+      actions = `${themeSwitchBtn}<button class="icon-btn primary" id="btn-add-person">＋ 新增</button>`;
+    }
   } else if (ui.tab === "timeline" && state.people.length > 0) {
     actions = `${themeSwitchBtn}<button class="icon-btn primary" id="btn-quick-event">＋ 記一筆</button>`;
   } else {
@@ -255,18 +236,43 @@ function renderTopBar() {
     <div class="top-bar-actions">${actions}</div>
   `;
 
-  document.getElementById("btn-toggle-theme").onclick = () => {
-    const nextTheme = state.settings.uiTheme === "notebook" ? "modern" : "notebook";
-    state.settings.uiTheme = nextTheme;
-    saveState();
-    if (nextTheme === "notebook") {
-      flipPageAndRender("forward", () => {});
-      showToast("已切換做「線縫小器簿」📖");
-    } else {
+  const toggleBtn = document.getElementById("btn-toggle-theme");
+  if (toggleBtn) {
+    toggleBtn.onclick = () => {
+      const nextTheme = state.settings.uiTheme === "notebook" ? "modern" : "notebook";
+      state.settings.uiTheme = nextTheme;
+      saveState();
       render();
-      showToast("已切換做「現代 iOS 風」📱");
-    }
-  };
+      showToast(nextTheme === "notebook" ? "已切換做「線縫小器簿」📖" : "已切換做「現代 iOS 風」📱");
+    };
+  }
+
+  const editPersonBtn = document.getElementById("btn-edit-person");
+  if (editPersonBtn) {
+    editPersonBtn.onclick = () => {
+      const ordered = getOrderedPeopleForBook();
+      const activeEntry = ordered.find((x) => x.person.id === ui.bookPersonId) || ordered[0];
+      if (activeEntry) openPersonModal(activeEntry.person);
+    };
+  }
+
+  const delPersonBtn = document.getElementById("btn-del-person");
+  if (delPersonBtn) {
+    delPersonBtn.onclick = () => {
+      const ordered = getOrderedPeopleForBook();
+      const activeEntry = ordered.find((x) => x.person.id === ui.bookPersonId) || ordered[0];
+      if (!activeEntry) return;
+      const person = activeEntry.person;
+      if (confirm(`確定刪除「${person.name}」及佢所有事件記錄？`)) {
+        state.people = state.people.filter((p) => p.id !== person.id);
+        state.events = state.events.filter((e) => e.personId !== person.id);
+        saveState();
+        ui.bookPersonId = null;
+        render();
+        showToast("已刪除人物");
+      }
+    };
+  }
 
   const addPersonBtn = document.getElementById("btn-add-person");
   if (addPersonBtn) addPersonBtn.onclick = () => openPersonModal(null);
@@ -277,10 +283,11 @@ function renderTopBar() {
 
 function renderTabBar() {
   const tabs = [
-    { id: "people", label: "小器簿", icon: "📒" },
+    { id: "ranking", label: "小器排行榜", icon: "🏆" },
+    { id: "book", label: "小器簿", icon: "📒" },
     { id: "timeline", label: "大事記", icon: "🕒" },
     { id: "villain", label: "打小人", icon: "🩴" },
-    { id: "settings", label: "等級與設定", icon: "⚙️" }
+    { id: "settings", label: "設定", icon: "⚙️" }
   ];
   tabBarEl.innerHTML = tabs
     .map(
@@ -296,29 +303,19 @@ function renderTabBar() {
   tabBarEl.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.onclick = () => {
       const nextTab = btn.dataset.tab;
-      if (nextTab === ui.tab && !ui.selectedPersonId && !ui.showTierGuide) return;
-      const oldIdx = TAB_ORDER.indexOf(ui.tab);
-      const newIdx = TAB_ORDER.indexOf(nextTab);
-      const dir = newIdx >= oldIdx ? "forward" : "backward";
-      flipPageAndRender(dir, () => {
-        ui.tab = nextTab;
-        if (ui.tab !== "people") ui.selectedPersonId = null;
-        if (ui.tab !== "settings") ui.showTierGuide = false;
-      });
+      if (nextTab === ui.tab && !ui.showTierGuide) return;
+      ui.tab = nextTab;
+      if (ui.tab !== "settings") ui.showTierGuide = false;
+      render();
     };
   });
 }
 
 function renderMain() {
-  if (ui.tab === "people") {
-    if (ui.selectedPersonId) {
-      const person = state.people.find((p) => p.id === ui.selectedPersonId);
-      if (person) {
-        renderPersonDetail(person);
-        return;
-      }
-    }
+  if (ui.tab === "ranking") {
     renderPeopleList();
+  } else if (ui.tab === "book") {
+    renderLedgerBook();
   } else if (ui.tab === "timeline") {
     renderTimeline();
   } else if (ui.tab === "villain") {
@@ -439,8 +436,9 @@ function renderPeopleList() {
         : `<div class="list-card">
             ${filtered
               .map(
-                ({ person, stats }) => `
+                ({ person, stats }, idx) => `
               <div class="person-row" data-person-id="${person.id}">
+                <div class="rank-num-pill ${stats.score < 0 ? "top-grudge" : stats.score > 0 ? "top-good" : ""}">#${idx + 1}</div>
                 <div class="avatar-circle" style="background:${stats.tier.color}22">${person.avatarEmoji}</div>
                 <div class="person-info">
                   <div class="person-name-line">
@@ -500,9 +498,10 @@ function renderPeopleList() {
   document.querySelectorAll("[data-person-id]").forEach((row) => {
     row.onclick = (e) => {
       if (e.target.closest("button")) return;
-      flipPageAndRender("forward", () => {
-        ui.selectedPersonId = row.dataset.personId;
-      });
+      ui.bookPersonId = row.dataset.personId;
+      ui.detailFilter = "all";
+      ui.tab = "book";
+      render();
     };
   });
 
@@ -521,12 +520,37 @@ function renderPeopleList() {
   });
 }
 
-function renderPersonDetail(person) {
-  const stats = computePersonStats(person, state.events, state.settings);
+function renderLedgerBook() {
+  const ordered = getOrderedPeopleForBook();
+  if (ordered.length === 0) {
+    mainEl.innerHTML = `
+      <div class="card empty-state">
+        <div class="empty-emoji">📒</div>
+        <div class="empty-title">小器簿未有任何人頁</div>
+        <div class="empty-desc">每人獨立一頁，揭頁翻睇恩怨記錄！先新增第一個人物或加入示範資料。</div>
+        <button class="btn primary" id="book-add-person">新增第一個人物</button>
+        <button class="btn secondary" id="book-sample-btn">加入示範資料睇效果</button>
+      </div>
+    `;
+    document.getElementById("book-add-person").onclick = () => openPersonModal(null);
+    document.getElementById("book-sample-btn").onclick = () => insertSample();
+    return;
+  }
+
+  let activeIdx = ordered.findIndex((x) => x.person.id === ui.bookPersonId);
+  if (activeIdx === -1) {
+    activeIdx = 0;
+    ui.bookPersonId = ordered[0].person.id;
+  }
+
+  const { person, stats } = ordered[activeIdx];
   const prog = getTierProgress(stats.score);
   const advice = offsetAdvice(stats.score, state.settings);
   const callAction = getCallAction(stats.score, state.settings);
   const phones = Array.isArray(person.phoneNumbers) ? person.phoneNumbers : [];
+  const totalPages = ordered.length;
+  const prevEntry = activeIdx > 0 ? ordered[activeIdx - 1] : null;
+  const nextEntry = activeIdx < totalPages - 1 ? ordered[activeIdx + 1] : null;
 
   const visibleEvents = stats.events.filter((ev) => {
     if (ui.detailFilter === "good") return ev.kind === "good";
@@ -534,125 +558,179 @@ function renderPersonDetail(person) {
     return true;
   });
 
+  const dateText = new Date(stats.lastUpdated).toLocaleDateString("zh-HK", {
+    year: "numeric",
+    month: "short",
+    day: "numeric"
+  });
+
+  const orderedTiers = [...RANK_TIERS].sort((a, b) => a.rank - b.rank); // 0..6
+  const portraitHtml = person.facePhoto
+    ? `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`
+    : `<span style="font-size:38px">${person.avatarEmoji}</span>`;
+
   mainEl.innerHTML = `
-    <div class="hero-card" style="border: 1px solid ${stats.tier.color}44">
-      <div class="hero-top">
-        <div class="hero-avatar" style="background:${stats.tier.color}22">${person.avatarEmoji}</div>
-        <div style="flex:1;min-width:0">
-          <div class="person-name-line">
-            <span class="person-name" style="font-size:20px">${escapeHtml(person.name)}</span>
-            <span class="rel-pill">${escapeHtml(person.relationship)}</span>
-          </div>
-          <div style="margin-top:5px">${tierBadgeHtml(stats.tier)}</div>
-          <div class="muted-text" style="font-size:12px;margin-top:4px">${escapeHtml(stats.tier.subtitle)}</div>
-        </div>
-        <div style="text-align:right">
-          <div class="hero-score ${scoreColorClass(stats.score)}">${formatSigned(stats.score)}</div>
-          <div class="muted-text" style="font-size:11px">總分</div>
-        </div>
-      </div>
-
-      ${person.note ? `<div style="background:var(--fill);padding:9px 11px;border-radius:10px;font-size:13px;color:var(--text-secondary)">${escapeHtml(person.note)}</div>` : ""}
-
-      <div class="progress-wrap">
-        <div class="progress-labels">
-          <span>${prog.lower ? `距離跌落「${prog.lower.title}」尚餘 ${prog.toDowngrade} 分` : "已達最低等級"}</span>
-          <span style="color:${prog.higher ? prog.higher.color : stats.tier.color};font-weight:700">${prog.higher ? `差 ${prog.toUpgrade} 分升上「${prog.higher.title}」` : "已達最高等級！"}</span>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${Math.round(prog.ratio * 100)}%;background:${stats.tier.color}"></div>
-        </div>
-      </div>
-    </div>
-
-    ${
-      advice
-        ? `<div class="advice-card">
-            <div style="font-size:20px">⚖️</div>
-            <div>
-              <div class="advice-title">抵消計算提示</div>
-              <div class="advice-text">${escapeHtml(advice)}</div>
+    <div id="ledger-book-wrap" class="ledger-book-wrap">
+      <div id="ledger-book-sheet" class="ledger-book-sheet">
+        <!-- 1. Top Meta Row: DATE + RANKING + DEEDS -->
+        <div class="ledger-grid-2">
+          <div class="ledger-cell">
+            <div><span class="ledger-en">DATE</span><span class="ledger-zh">更新日期</span></div>
+            <div class="ledger-val" style="font-size:13px">${escapeHtml(dateText)}</div>
+            <div style="margin-top:7px"><span class="ledger-en">RANKING</span><span class="ledger-zh">恩怨等級</span></div>
+            <div class="rank-circles">
+              ${orderedTiers
+                .map((t) => {
+                  const isActive = t.id === stats.tier.id;
+                  return `<span class="rank-dot ${isActive ? "active" : ""}" style="${isActive ? `background:${t.color};border-color:${t.color}` : ""}" title="${t.title}">${t.rank + 1}</span>`;
+                })
+                .join("")}
             </div>
-          </div>`
-        : ""
-    }
+            <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              ${tierBadgeHtml(stats.tier)}
+              <strong class="${scoreColorClass(stats.score)}" style="font-size:15px">${formatSigned(stats.score)} 分</strong>
+            </div>
+          </div>
 
-    <div class="action-pair">
-      <button class="big-action-btn good" id="detail-add-good">＋ 記一筆好事</button>
-      <button class="big-action-btn bad" id="detail-add-bad">－ 記一筆壞事</button>
-    </div>
-
-    <button class="btn secondary" id="detail-hit-villain" style="display:flex;justify-content:space-between;align-items:center;width:100%">
-      <span>🩴 去打「${escapeHtml(person.name)}」小人消消氣</span>
-      <span class="muted-text" style="font-size:12px">累計 ${person.villainHitCount || 0} 下 ›</span>
-    </button>
-
-    <div class="card" style="display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <div style="font-weight:700;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
-        <button class="chip" id="detail-bind-phone">${phones.length > 0 ? "管理電話" : "＋ 綁定聯絡人電話"}</button>
-      </div>
-      ${
-        phones.length > 0
-          ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <div class="muted-text" style="font-size:13px">${escapeHtml(phones.join("、"))}</div>
-              <button class="chip" id="detail-copy-phone">複製號碼</button>
-            </div>`
-          : `<div class="muted-text" style="font-size:12px">未綁定電話號碼。可點擊右上角「管理／綁定電話」或從 iPhone 聯絡人匯入 .vcf。</div>`
-      }
-    </div>
-
-    <div class="card">
-      <div class="stats-pair">
-        <div>
-          <div class="stat-box-title good-text">好事（${stats.goodCount}）</div>
-          <div class="stat-pills">
-            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.high}</strong><span>高</span></div>
-            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.medium}</strong><span>中</span></div>
-            <div class="stat-pill" style="background:rgba(34,169,86,0.1)"><strong>${stats.breakdown.good.low}</strong><span>低</span></div>
+          <div class="ledger-cell">
+            <div><span class="ledger-en">HOW MANY DEEDS</span><span class="ledger-zh">功過統計</span></div>
+            <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;justify-content:space-between;font-size:12px">
+                <span class="good-text" style="font-weight:700">💚 好事 (${stats.goodCount})</span>
+                <span>高${stats.breakdown.good.high} 中${stats.breakdown.good.medium} 低${stats.breakdown.good.low}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:12px">
+                <span class="bad-text" style="font-weight:700">💢 壞事 (${stats.badCount})</span>
+                <span>高${stats.breakdown.bad.high} 中${stats.breakdown.bad.medium} 低${stats.breakdown.bad.low}</span>
+              </div>
+            </div>
+            <div class="progress-wrap" style="margin-top:10px">
+              <div class="progress-track">
+                <div class="progress-fill" style="width:${Math.round(prog.ratio * 100)}%;background:${stats.tier.color}"></div>
+              </div>
+              <div style="font-size:10px;opacity:0.75;margin-top:2px">
+                ${prog.higher ? `差 ${prog.toUpgrade} 分升「${prog.higher.title}」` : "已達最高等級"}
+              </div>
+            </div>
           </div>
         </div>
-        <div>
-          <div class="stat-box-title bad-text">壞事（${stats.badCount}）</div>
-          <div class="stat-pills">
-            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.high}</strong><span>高</span></div>
-            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.medium}</strong><span>中</span></div>
-            <div class="stat-pill" style="background:rgba(229,57,53,0.1)"><strong>${stats.breakdown.bad.low}</strong><span>低</span></div>
+
+        <!-- 2. Note & Portrait Sketch Box -->
+        <div class="ledger-note-portrait">
+          <div class="ledger-cell">
+            <div><span class="ledger-en">WRITE / NOTE!!</span><span class="ledger-zh">記低你嘅觀察</span></div>
+            <div style="font-size:13px;line-height:1.45;margin-top:4px;min-height:40px">
+              ${person.note ? escapeHtml(person.note) : `<span style="opacity:0.55">${escapeHtml(stats.tier.subtitle)}</span>`}
+            </div>
+            ${
+              advice
+                ? `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(245,124,0,0.12);font-size:11px;line-height:1.35">⚖️ ${escapeHtml(advice)}</div>`
+                : ""
+            }
+          </div>
+          <div class="ledger-portrait-box">
+            <div class="ledger-portrait-frame">${portraitHtml}</div>
+            <span style="font-size:10px;opacity:0.62">樣貌 / 畫像</span>
           </div>
         </div>
+
+        <!-- 3. Who / Relationship / Call / Villain Hits Grid -->
+        <div class="ledger-grid-2">
+          <div class="ledger-cell">
+            <div><span class="ledger-en">WHO</span><span class="ledger-zh">是誰</span></div>
+            <div class="ledger-val">${person.avatarEmoji} ${escapeHtml(person.name)}</div>
+            <div style="margin-top:7px"><span class="ledger-en">RELATIONSHIP</span><span class="ledger-zh">關係</span></div>
+            <div class="ledger-val" style="font-size:13px">${escapeHtml(person.relationship)}</div>
+          </div>
+          <div class="ledger-cell">
+            <div><span class="ledger-en">CALL POLICY</span><span class="ledger-zh">來電管理</span></div>
+            <div class="ledger-val" style="font-size:13px;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
+            <div style="font-size:11px;opacity:0.75;margin-top:2px;word-break:break-all">
+              ${phones.length > 0 ? escapeHtml(phones.join("、")) : "未綁定電話"}
+            </div>
+            <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+              <button class="chip" id="detail-bind-phone" style="font-size:11px;padding:4px 8px">${phones.length > 0 ? "管理電話" : "＋ 綁定電話"}</button>
+              ${phones.length > 0 ? `<button class="chip" id="detail-copy-phone" style="font-size:11px;padding:4px 8px">複製</button>` : ""}
+            </div>
+          </div>
+        </div>
+
+        <div class="ledger-grid-2">
+          <div class="ledger-cell">
+            <div><span class="ledger-en">DROP BUFFER</span><span class="ledger-zh">跌級警戒</span></div>
+            <div class="ledger-val" style="font-size:12px">
+              ${prog.lower ? `再扣 ${prog.toDowngrade} 分跌落「${prog.lower.title}」` : "已處最低等級"}
+            </div>
+          </div>
+          <div class="ledger-cell" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <div>
+              <div><span class="ledger-en">VILLAIN HITS</span><span class="ledger-zh">打小人</span></div>
+              <div class="ledger-val" style="font-size:13px">累計 ${person.villainHitCount || 0} 下</div>
+            </div>
+            <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">🩴 去打</button>
+          </div>
+        </div>
+
+        <!-- 4. Quick Add Good / Bad -->
+        <div class="ledger-actions-bar">
+          <button class="big-action-btn good" id="detail-add-good" style="padding:10px;font-size:14px">＋ 記一筆好事</button>
+          <button class="big-action-btn bad" id="detail-add-bad" style="padding:10px;font-size:14px">－ 記一筆壞事</button>
+        </div>
+
+        <!-- 5. Dialogue / Deed Log Section -->
+        <div class="ledger-dialogue-box">
+          <div class="ledger-dialogue-header">
+            <div>
+              <div class="ledger-dialogue-title">DEED LOG</div>
+              <div style="font-size:11px;opacity:0.65">恩怨實錄（${visibleEvents.length} 筆）</div>
+            </div>
+            <div class="segmented" id="detail-filter-seg" style="width:168px">
+              ${[
+                ["all", "全部"],
+                ["good", "好事"],
+                ["bad", "壞事"]
+              ]
+                .map(([k, label]) => `<button class="seg-btn ${ui.detailFilter === k ? "active" : ""}" data-df="${k}" style="padding:4px;font-size:11px">${label}</button>`)
+                .join("")}
+            </div>
+          </div>
+
+          ${
+            visibleEvents.length === 0
+              ? `<div style="padding:18px 10px;text-align:center;font-size:13px;opacity:0.65">呢一頁暫時未有記錄，撳上面按鈕記低一筆！</div>`
+              : `<div class="ledger-ruled-list">${visibleEvents.map((ev) => eventRowHtml(ev, false)).join("")}</div>`
+          }
+        </div>
+
+        <!-- 6. One-Person-Per-Page Pager + Printed Tagline -->
+        <div class="ledger-pager">
+          <button class="chip" id="ledger-prev-btn" ${prevEntry ? "" : "disabled"} style="${prevEntry ? "" : "opacity:0.38"}">‹ 上一頁</button>
+          <select class="select-pill" id="ledger-page-select" aria-label="切換頁數" style="max-width:170px">
+            ${ordered
+              .map(
+                (entry, idx) =>
+                  `<option value="${entry.person.id}" ${idx === activeIdx ? "selected" : ""}>第 ${idx + 1}/${totalPages} 頁 · ${escapeHtml(entry.person.name)}</option>`
+              )
+              .join("")}
+          </select>
+          <button class="chip" id="ledger-next-btn" ${nextEntry ? "" : "disabled"} style="${nextEntry ? "" : "opacity:0.38"}">下一頁 ›</button>
+        </div>
+
+        <div class="ledger-tagline">小器簿 · 左右掃動或撳上下頁揭睇下一個人 · RECORD EVERY DEED</div>
       </div>
     </div>
-
-    <div class="segmented" id="detail-filter-seg">
-      ${[
-        ["all", "全部"],
-        ["good", "好事"],
-        ["bad", "壞事"]
-      ]
-        .map(([k, label]) => `<button class="seg-btn ${ui.detailFilter === k ? "active" : ""}" data-df="${k}">${label}</button>`)
-        .join("")}
-    </div>
-
-    <div class="section-title">事件記錄（${visibleEvents.length}）</div>
-
-    ${
-      visibleEvents.length === 0
-        ? `<div class="card empty-state"><div class="empty-title">未有相關記錄</div><div class="empty-desc">撳上面嘅按鈕記低對方做過嘅好事或者壞事。</div></div>`
-        : `<div class="list-card">${visibleEvents.map((ev) => eventRowHtml(ev, false)).join("")}</div>`
-    }
   `;
 
   document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
   document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
   document.getElementById("detail-hit-villain").onclick = () => {
-    flipPageAndRender("forward", () => {
-      ui.villainTargetId = person.id;
-      ui.villainSessionHits = 0;
-      ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
-      ui.selectedPersonId = null;
-      ui.tab = "villain";
-    });
+    ui.villainTargetId = person.id;
+    ui.villainSessionHits = 0;
+    ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
+    ui.tab = "villain";
+    render();
   };
+
   document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
   const copyPhoneBtn = document.getElementById("detail-copy-phone");
   if (copyPhoneBtn) {
@@ -669,9 +747,57 @@ function renderPersonDetail(person) {
   document.querySelectorAll("#detail-filter-seg .seg-btn").forEach((btn) => {
     btn.onclick = () => {
       ui.detailFilter = btn.dataset.df;
-      renderPersonDetail(person);
+      renderLedgerBook();
     };
   });
+
+  const prevBtn = document.getElementById("ledger-prev-btn");
+  if (prevBtn && prevEntry) {
+    prevBtn.onclick = () => flipLedgerToPerson(prevEntry.person.id, "backward");
+  }
+  const nextBtn = document.getElementById("ledger-next-btn");
+  if (nextBtn && nextEntry) {
+    nextBtn.onclick = () => flipLedgerToPerson(nextEntry.person.id, "forward");
+  }
+  const pageSel = document.getElementById("ledger-page-select");
+  if (pageSel) {
+    pageSel.onchange = (e) => {
+      const targetId = e.target.value;
+      const targetIdx = ordered.findIndex((x) => x.person.id === targetId);
+      if (targetIdx !== -1 && targetId !== person.id) {
+        flipLedgerToPerson(targetId, targetIdx > activeIdx ? "forward" : "backward");
+      }
+    };
+  }
+
+  // Horizontal swipe ONLY inside 小器簿 flips between person pages
+  const wrapEl = document.getElementById("ledger-book-wrap");
+  if (wrapEl) {
+    let sx = 0;
+    let sy = 0;
+    wrapEl.addEventListener(
+      "touchstart",
+      (e) => {
+        sx = e.changedTouches[0].clientX;
+        sy = e.changedTouches[0].clientY;
+      },
+      { passive: true }
+    );
+    wrapEl.addEventListener(
+      "touchend",
+      (e) => {
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.75) return;
+        if (dx < -60 && nextEntry) {
+          flipLedgerToPerson(nextEntry.person.id, "forward");
+        } else if (dx > 60 && prevEntry) {
+          flipLedgerToPerson(prevEntry.person.id, "backward");
+        }
+      },
+      { passive: true }
+    );
+  }
 
   bindEventRowClicks();
 }
@@ -776,27 +902,55 @@ function renderTimeline() {
   bindEventRowClicks();
 }
 
-function paperDollHtml(name, emoji, photo) {
-  const face = photo
-    ? `<img src="${photo}" alt="小人個面" />`
-    : `<span style="font-size:40px">${emoji}</span>`;
+function paperDollHtml(name, tierTitle, scoreText, photo) {
+  const dollPath =
+    "M 127 86 C 154 92, 188 114, 192 146 C 194 162, 174 170, 166 154 C 160 140, 150 132, 144 138 C 144 166, 150 204, 158 236 C 162 254, 134 260, 126 240 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 240 C 86 260, 58 254, 62 236 C 70 204, 76 166, 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 A 38 38 0 1 1 127 86 Z";
+
+  const faceSvg = photo
+    ? `
+      <defs>
+        <clipPath id="dollFaceClip">
+          <circle cx="110" cy="52" r="34" />
+        </clipPath>
+      </defs>
+      <image href="${photo}" x="76" y="18" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#dollFaceClip)" />
+      <circle cx="110" cy="52" r="34" fill="none" stroke="#d83e40" stroke-width="2" stroke-dasharray="4 3" />
+    `
+    : `
+      <!-- Eyebrows -->
+      <path d="M 86 38 Q 95 32 104 37" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+      <path d="M 116 37 Q 125 32 134 38" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+      <!-- Left sparkling eye -->
+      <circle cx="95" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
+      <circle cx="95" cy="49" r="4.5" fill="#d83e40" />
+      <circle cx="93" cy="46.5" r="1.8" fill="#fdc948" />
+      <circle cx="97" cy="51.5" r="1.1" fill="#fdc948" />
+      <line x1="87" y1="44" x2="84" y2="41" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
+      <line x1="90" y1="41" x2="88" y2="38" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
+      <!-- Right sparkling eye -->
+      <circle cx="125" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
+      <circle cx="125" cy="49" r="4.5" fill="#d83e40" />
+      <circle cx="123" cy="46.5" r="1.8" fill="#fdc948" />
+      <circle cx="127" cy="51.5" r="1.1" fill="#fdc948" />
+      <line x1="133" y1="44" x2="136" y2="41" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
+      <line x1="130" y1="41" x2="132" y2="38" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
+      <!-- Nose & mouth -->
+      <path d="M 108 61 Q 110 63 112 61" fill="none" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <path d="M 104 69 Q 110 74 116 69" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+    `;
+
   return `
     <div class="paper-doll-stage">
-      <svg class="paper-doll-svg" viewBox="0 0 210 245" aria-hidden="true">
-        <defs>
-          <linearGradient id="dollPaper" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#fff3a0" />
-            <stop offset="100%" stop-color="#f2cf4a" />
-          </linearGradient>
-        </defs>
-        <path d="M105 8 a46 46 0 1 1 -0.1 0 Z M88 96 L122 96 L124 108 L178 112 Q196 114 194 128 L192 138 Q190 150 176 148 L132 142 L136 176 L156 230 Q160 242 146 242 L128 242 Q118 242 116 232 L105 192 L94 232 Q92 242 82 242 L64 242 Q50 242 54 230 L74 176 L78 142 L34 148 Q20 150 18 138 L16 128 Q14 114 32 112 L86 108 Z"
-          fill="url(#dollPaper)" stroke="#b71c1c" stroke-width="2.5" stroke-linejoin="round" />
-        <line x1="105" y1="112" x2="105" y2="186" stroke="#b71c1c" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.6" />
-        <text x="40" y="133" font-size="13" font-weight="900" fill="#b71c1c" opacity="0.75">敕</text>
-        <text x="160" y="133" font-size="13" font-weight="900" fill="#b71c1c" opacity="0.75">令</text>
+      <svg class="paper-doll-svg" viewBox="0 0 220 266" aria-hidden="true">
+        <path d="${dollPath}" transform="translate(6, 5)" fill="#d83e40" />
+        <path d="${dollPath}" fill="#fdc948" stroke="#d83e40" stroke-width="3.5" stroke-linejoin="round" />
+        ${faceSvg}
       </svg>
-      <div class="paper-doll-face">${face}</div>
-      <div class="paper-doll-name-tag">${escapeHtml(name)}</div>
+      <div class="paper-doll-vertical-text">
+        <div class="paper-doll-vcol name-col" id="vh-name-col">${escapeHtml(name)}</div>
+        <div class="paper-doll-vcol">${escapeHtml(tierTitle)}</div>
+        <div class="paper-doll-vcol">${escapeHtml(scoreText)}</div>
+      </div>
     </div>
   `;
 }
@@ -838,8 +992,9 @@ function renderVillainHitting() {
   if (active) ui.villainTargetId = active.person.id;
 
   const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
-  const targetEmoji = active ? active.person.avatarEmoji : "👺";
   const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
+  const tierTitle = active ? active.stats.tier.title : "自由模式";
+  const scoreBadge = active ? `${formatSigned(active.stats.score)}分` : "吉時";
   const targetScoreText = active ? `目前：${formatSigned(active.stats.score)} 分（${active.stats.tier.title}）` : "自由減壓模式";
 
   mainEl.innerHTML = `
@@ -868,8 +1023,8 @@ function renderVillainHitting() {
       <div class="slipper-overlay">🩴</div>
       <div id="vh-burst" class="impact-burst" style="display:none">💥 啪！</div>
       <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "黃 紙 小 人"}</div>
-      ${paperDollHtml(targetName, targetEmoji, facePhoto)}
-      <div style="font-size:12px;font-weight:600;opacity:0.78">${escapeHtml(targetScoreText)}</div>
+      ${paperDollHtml(targetName, tierTitle, scoreBadge, facePhoto)}
+      <div style="font-size:12px;font-weight:700;opacity:0.85">${escapeHtml(targetScoreText)}</div>
       <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
     </button>
 
@@ -910,6 +1065,8 @@ function renderVillainHitting() {
   if (customInput) {
     customInput.oninput = (e) => {
       ui.villainCustomName = e.target.value;
+      const nameCol = document.getElementById("vh-name-col");
+      if (nameCol) nameCol.textContent = ui.villainCustomName.trim() || "無名小人";
     };
   }
 
@@ -951,6 +1108,9 @@ function renderVillainHitting() {
   const totalCountEl = document.getElementById("vh-total-count");
   const burnBtnEl = document.getElementById("vh-burn-btn");
 
+  let hitTimer = null;
+  let burstTimer = null;
+
   const doHit = () => {
     if (ui.villainIsBurning) return;
     if (navigator.vibrate) navigator.vibrate(35);
@@ -967,17 +1127,20 @@ function renderVillainHitting() {
     if (sessionPillEl) sessionPillEl.textContent = `本次已打 ${ui.villainSessionHits} 下`;
     if (burnBtnEl) burnBtnEl.disabled = false;
 
+    clearTimeout(hitTimer);
+    clearTimeout(burstTimer);
     paperEl.classList.remove("hit");
-    void paperEl.offsetWidth;
-    paperEl.classList.add("hit");
+    requestAnimationFrame(() => {
+      paperEl.classList.add("hit");
+    });
     if (burstEl) burstEl.style.display = "block";
 
-    setTimeout(() => {
+    hitTimer = setTimeout(() => {
       paperEl.classList.remove("hit");
-    }, 130);
-    setTimeout(() => {
+    }, 120);
+    burstTimer = setTimeout(() => {
       if (burstEl) burstEl.style.display = "none";
-    }, 320);
+    }, 280);
   };
 
   paperEl.onclick = doHit;
@@ -1084,7 +1247,7 @@ function renderSettings() {
           )
           .join("")}
       </div>
-      <div class="muted-text" style="font-size:12px">${escapeHtml(UI_THEMES[state.settings.uiTheme].desc)}（喺線縫小器簿模式下，左右掃動頁面或切換分頁都會有 3D 揭頁特效！）</div>
+      <div class="muted-text" style="font-size:12px">${escapeHtml(UI_THEMES[state.settings.uiTheme].desc)}（喺「小器簿」分頁一頁一個人，左右掃動或撳上下頁會有 3D 揭頁特效！）</div>
     </div>
 
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="open-tier-guide">
@@ -1186,20 +1349,14 @@ function renderSettings() {
       if (next === state.settings.uiTheme) return;
       state.settings.uiTheme = next;
       saveState();
-      if (next === "notebook") {
-        flipPageAndRender("forward", () => {});
-        showToast("已切換做「線縫小器簿」📖");
-      } else {
-        render();
-        showToast("已切換做「現代 iOS 風」📱");
-      }
+      render();
+      showToast(next === "notebook" ? "已切換做「線縫小器簿」📖" : "已切換做「現代 iOS 風」📱");
     };
   });
 
   document.getElementById("open-tier-guide").onclick = () => {
-    flipPageAndRender("forward", () => {
-      ui.showTierGuide = true;
-    });
+    ui.showTierGuide = true;
+    render();
   };
 
   document.getElementById("sel-mute-tier").onchange = (e) => {
@@ -1330,7 +1487,8 @@ function insertSample() {
     state.events.push(...sample.events);
   }
   saveState();
-  ui.tab = "people";
+  ui.tab = "ranking";
+  ui.bookPersonId = state.people[0]?.id || null;
   render();
   showToast("已加入 3 位示範人物");
 }
@@ -1776,60 +1934,6 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
 
   draw();
 }
-
-// Swipe left / right to flip pages in 線縫小器簿 mode
-let touchStartX = 0;
-let touchStartY = 0;
-mainEl.addEventListener(
-  "touchstart",
-  (e) => {
-    if (state.settings.uiTheme !== "notebook") return;
-    touchStartX = e.changedTouches[0].clientX;
-    touchStartY = e.changedTouches[0].clientY;
-  },
-  { passive: true }
-);
-
-mainEl.addEventListener(
-  "touchend",
-  (e) => {
-    if (state.settings.uiTheme !== "notebook") return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    const dy = e.changedTouches[0].clientY - touchStartY;
-    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.7) return;
-
-    if (ui.tab === "people" && ui.selectedPersonId && dx > 70) {
-      flipPageAndRender("backward", () => {
-        ui.selectedPersonId = null;
-        ui.detailFilter = "all";
-      });
-      return;
-    }
-
-    if (ui.tab === "settings" && ui.showTierGuide && dx > 70) {
-      flipPageAndRender("backward", () => {
-        ui.showTierGuide = false;
-      });
-      return;
-    }
-
-    const idx = TAB_ORDER.indexOf(ui.tab);
-    if (dx < -70 && idx < TAB_ORDER.length - 1) {
-      flipPageAndRender("forward", () => {
-        ui.tab = TAB_ORDER[idx + 1];
-        ui.selectedPersonId = null;
-        ui.showTierGuide = false;
-      });
-    } else if (dx > 70 && idx > 0) {
-      flipPageAndRender("backward", () => {
-        ui.tab = TAB_ORDER[idx - 1];
-        ui.selectedPersonId = null;
-        ui.showTierGuide = false;
-      });
-    }
-  },
-  { passive: true }
-);
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

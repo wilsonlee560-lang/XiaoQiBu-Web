@@ -1,8 +1,32 @@
+export const UI_THEMES = Object.freeze({
+  modern: { id: "modern", title: "現代 iOS 風", desc: "簡潔卡片與毛玻璃分頁" },
+  notebook: { id: "notebook", title: "線縫小器簿", desc: "傳統線裝簿＋格仔紙＋3D 揭頁特效" }
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   lowWeight: 1,
   mediumWeight: 3,
-  highWeight: 9
+  highWeight: 9,
+  muteTierRank: 1, // 黑名單預備 (-10 ~ -19)
+  blockTierRank: 0, // 世仇冤家 (-20 以下)
+  uiTheme: "modern"
 });
+
+export const CALL_ACTIONS = Object.freeze({
+  none: { id: "none", title: "正常接聽", badge: "正常", icon: "📞", color: "#22a956" },
+  mute: { id: "mute", title: "來電建議靜音", badge: "靜音", icon: "🔇", color: "#f57c00" },
+  block: { id: "block", title: "應封鎖來電", badge: "封鎖", icon: "🚫", color: "#e53935" }
+});
+
+export const VILLAIN_CHANTS = Object.freeze([
+  "打你個小人頭，等你成日冇覺好瞓！",
+  "打你個小人嘴，講完壞話即時生痱滋！",
+  "打你個小人手，做乜嘢都甩甩漏漏！",
+  "打你個小人腳，行路次次踩中水氹！",
+  "打你個小人眼，有好嘢都睇唔到！",
+  "打走小人消消氣，貴人即刻嚟幫手！",
+  "啪啪啪！所有唔開心全部散晒！"
+]);
 
 export const DEED_KINDS = Object.freeze({
   good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "💚" },
@@ -81,7 +105,7 @@ export const RANK_TIERS = Object.freeze([
   {
     rank: 2,
     id: "petty",
-    title: "有啲小氣",
+    title: "有啲嬲",
     subtitle: "開始扣分，記落小器簿！",
     rangeText: "-3 至 -9 分",
     min: -9,
@@ -118,11 +142,103 @@ export function sanitizeSettings(raw = {}) {
     const num = Number(val);
     return Number.isFinite(num) && num >= 1 ? Math.round(num) : fallback;
   };
+  const clampRank = (val, fallback, min = 0, max = 2) => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(num)));
+  };
+
+  const muteTierRank = clampRank(raw.muteTierRank, DEFAULT_SETTINGS.muteTierRank, 0, 2);
+  const blockTierRank = clampRank(raw.blockTierRank, DEFAULT_SETTINGS.blockTierRank, 0, muteTierRank);
+  const uiTheme = raw.uiTheme === "notebook" ? "notebook" : "modern";
+
   return {
     lowWeight: toPositiveInt(raw.lowWeight, DEFAULT_SETTINGS.lowWeight),
     mediumWeight: toPositiveInt(raw.mediumWeight, DEFAULT_SETTINGS.mediumWeight),
-    highWeight: toPositiveInt(raw.highWeight, DEFAULT_SETTINGS.highWeight)
+    highWeight: toPositiveInt(raw.highWeight, DEFAULT_SETTINGS.highWeight),
+    muteTierRank,
+    blockTierRank,
+    uiTheme
   };
+}
+
+export function getCallAction(score, settings = DEFAULT_SETTINGS) {
+  const s = sanitizeSettings(settings);
+  const tier = getTier(score);
+  if (tier.rank <= s.blockTierRank) return CALL_ACTIONS.block;
+  if (tier.rank <= s.muteTierRank) return CALL_ACTIONS.mute;
+  return CALL_ACTIONS.none;
+}
+
+function decodeQuotedPrintableUtf8(str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(str.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(str.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      const code = str.charCodeAt(i);
+      bytes.push(code & 0xff);
+    }
+  }
+  try {
+    return new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+  } catch {
+    return str;
+  }
+}
+
+export function parseVCard(vcfText) {
+  const normalized = String(vcfText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  // Handle soft line breaks for quoted-printable and standard folded lines
+  const unfolded = normalized.replace(/=\n/g, "").replace(/\n[ \t]/g, "");
+  const cards = [];
+  let current = null;
+
+  for (const rawLine of unfolded.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^BEGIN:VCARD$/i.test(line)) {
+      current = { name: "", phoneNumbers: [] };
+      continue;
+    }
+    if (/^END:VCARD$/i.test(line)) {
+      if (current && (current.name || current.phoneNumbers.length > 0)) {
+        cards.push({
+          name: current.name || "未命名聯絡人",
+          phoneNumbers: [...new Set(current.phoneNumbers)]
+        });
+      }
+      current = null;
+      continue;
+    }
+    if (!current) continue;
+
+    const colonIdx = line.indexOf(":");
+    if (colonIdx === -1) continue;
+    const keyPart = line.slice(0, colonIdx);
+    let valPart = line.slice(colonIdx + 1).trim();
+    const upperKey = keyPart.toUpperCase();
+    const fieldName = upperKey.split(";")[0].replace(/^ITEM\d+\./, "");
+
+    if (upperKey.includes("ENCODING=QUOTED-PRINTABLE")) {
+      valPart = decodeQuotedPrintableUtf8(valPart);
+    }
+
+    if (fieldName === "FN" && valPart) {
+      current.name = valPart;
+    } else if (fieldName === "N" && !current.name && valPart) {
+      const parts = valPart.split(";").map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 0) {
+        current.name = parts.slice(0, 2).join("");
+      }
+    } else if (fieldName === "TEL" && valPart) {
+      const cleanedTel = valPart.replace(/[^\d+\-() ]/g, "").trim();
+      if (cleanedTel) current.phoneNumbers.push(cleanedTel);
+    }
+  }
+
+  return cards;
 }
 
 export function weightForLevel(level, settings = DEFAULT_SETTINGS) {
