@@ -36,6 +36,7 @@ const ui = {
   showTierGuide: false,
   villainTargetId: null,
   villainCustomName: "無名小人",
+  villainCustomPhoto: "",
   villainSessionHits: 0,
   villainChant: "揀好對象，撳落去或者用拖鞋大力拍落小人紙公仔！",
   villainIsBurning: false
@@ -775,6 +776,59 @@ function renderTimeline() {
   bindEventRowClicks();
 }
 
+function paperDollHtml(name, emoji, photo) {
+  const face = photo
+    ? `<img src="${photo}" alt="小人個面" />`
+    : `<span style="font-size:40px">${emoji}</span>`;
+  return `
+    <div class="paper-doll-stage">
+      <svg class="paper-doll-svg" viewBox="0 0 210 245" aria-hidden="true">
+        <defs>
+          <linearGradient id="dollPaper" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff3a0" />
+            <stop offset="100%" stop-color="#f2cf4a" />
+          </linearGradient>
+        </defs>
+        <path d="M105 8 a46 46 0 1 1 -0.1 0 Z M88 96 L122 96 L124 108 L178 112 Q196 114 194 128 L192 138 Q190 150 176 148 L132 142 L136 176 L156 230 Q160 242 146 242 L128 242 Q118 242 116 232 L105 192 L94 232 Q92 242 82 242 L64 242 Q50 242 54 230 L74 176 L78 142 L34 148 Q20 150 18 138 L16 128 Q14 114 32 112 L86 108 Z"
+          fill="url(#dollPaper)" stroke="#b71c1c" stroke-width="2.5" stroke-linejoin="round" />
+        <line x1="105" y1="112" x2="105" y2="186" stroke="#b71c1c" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.6" />
+        <text x="40" y="133" font-size="13" font-weight="900" fill="#b71c1c" opacity="0.75">敕</text>
+        <text x="160" y="133" font-size="13" font-weight="900" fill="#b71c1c" opacity="0.75">令</text>
+      </svg>
+      <div class="paper-doll-face">${face}</div>
+      <div class="paper-doll-name-tag">${escapeHtml(name)}</div>
+    </div>
+  `;
+}
+
+function fileToFaceDataUrl(file, size = 240) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("請揀一張相片檔案。"));
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const sx = (img.naturalWidth - side) / 2;
+      const sy = (img.naturalHeight - side) / 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("呢張相讀取唔到（HEIC 格式可先轉做 JPG 再試）。"));
+    };
+    img.src = url;
+  });
+}
+
 function renderVillainHitting() {
   const sorted = state.people
     .map((p) => ({ person: p, stats: computePersonStats(p, state.events, state.settings) }))
@@ -785,6 +839,7 @@ function renderVillainHitting() {
 
   const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
   const targetEmoji = active ? active.person.avatarEmoji : "👺";
+  const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
   const targetScoreText = active ? `目前：${formatSigned(active.stats.score)} 分（${active.stats.tier.title}）` : "自由減壓模式";
 
   mainEl.innerHTML = `
@@ -812,12 +867,19 @@ function renderVillainHitting() {
     <button type="button" id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}">
       <div class="slipper-overlay">🩴</div>
       <div id="vh-burst" class="impact-burst" style="display:none">💥 啪！</div>
-      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "小 人 紙"}</div>
-      <div class="villain-emoji">${targetEmoji}</div>
-      <div style="font-size:22px;font-weight:800">${escapeHtml(targetName)}</div>
+      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "黃 紙 小 人"}</div>
+      ${paperDollHtml(targetName, targetEmoji, facePhoto)}
       <div style="font-size:12px;font-weight:600;opacity:0.78">${escapeHtml(targetScoreText)}</div>
       <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
     </button>
+
+    <div class="photo-action-row">
+      <label class="chip" style="cursor:pointer">
+        📷 ${facePhoto ? "換相片" : "加入相片做個面"}
+        <input id="vh-photo-input" type="file" accept="image/*" style="display:none" />
+      </label>
+      ${facePhoto ? `<button type="button" class="chip" id="vh-photo-remove" style="color:var(--red)">移除相片</button>` : ""}
+    </div>
 
     <div class="action-pair">
       <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>🩴 用拖鞋大力打！</button>
@@ -848,6 +910,37 @@ function renderVillainHitting() {
   if (customInput) {
     customInput.oninput = (e) => {
       ui.villainCustomName = e.target.value;
+    };
+  }
+
+  document.getElementById("vh-photo-input").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToFaceDataUrl(file);
+      if (active) {
+        active.person.facePhoto = dataUrl;
+        saveState();
+      } else {
+        ui.villainCustomPhoto = dataUrl;
+      }
+      renderVillainHitting();
+      showToast("已將相片貼上黃紙人個面 📷");
+    } catch (err) {
+      alert(err?.message || "讀取相片失敗，請試另一張。");
+    }
+  };
+
+  const removePhotoBtn = document.getElementById("vh-photo-remove");
+  if (removePhotoBtn) {
+    removePhotoBtn.onclick = () => {
+      if (active) {
+        delete active.person.facePhoto;
+        saveState();
+      } else {
+        ui.villainCustomPhoto = "";
+      }
+      renderVillainHitting();
     };
   }
 
