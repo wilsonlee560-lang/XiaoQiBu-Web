@@ -6,9 +6,11 @@ import {
   computePersonStats,
   createSampleData,
   formatSigned,
+  getCallAction,
   getTier,
   getTierProgress,
   offsetAdvice,
+  parseVCard,
   pointsFor,
   ratioDescriptions,
   sanitizeSettings
@@ -367,6 +369,11 @@ function renderPeopleList() {
                   </div>
                   <div class="person-meta">
                     ${tierBadgeHtml(stats.tier)}
+                    ${
+                      (person.phoneNumbers || []).length > 0 && getCallAction(stats.score, state.settings).id !== "none"
+                        ? `<span title="${getCallAction(stats.score, state.settings).title}">${getCallAction(stats.score, state.settings).icon}</span>`
+                        : ""
+                    }
                     <span class="counts-text">功 ${stats.goodCount} · 過 ${stats.badCount}</span>
                   </div>
                 </div>
@@ -437,6 +444,8 @@ function renderPersonDetail(person) {
   const stats = computePersonStats(person, state.events, state.settings);
   const prog = getTierProgress(stats.score);
   const advice = offsetAdvice(stats.score, state.settings);
+  const callAction = getCallAction(stats.score, state.settings);
+  const phones = Array.isArray(person.phoneNumbers) ? person.phoneNumbers : [];
 
   const visibleEvents = stats.events.filter((ev) => {
     if (ui.detailFilter === "good") return ev.kind === "good";
@@ -492,6 +501,21 @@ function renderPersonDetail(person) {
       <button class="big-action-btn bad" id="detail-add-bad">－ 記一筆壞事</button>
     </div>
 
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div style="font-weight:700;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
+        <button class="chip" id="detail-bind-phone">${phones.length > 0 ? "管理電話" : "＋ 綁定聯絡人電話"}</button>
+      </div>
+      ${
+        phones.length > 0
+          ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div class="muted-text" style="font-size:13px">${escapeHtml(phones.join("、"))}</div>
+              <button class="chip" id="detail-copy-phone">複製號碼</button>
+            </div>`
+          : `<div class="muted-text" style="font-size:12px">未綁定電話號碼。可點擊右上角「管理／綁定電話」或從 iPhone 聯絡人匯入 .vcf。</div>`
+      }
+    </div>
+
     <div class="card">
       <div class="stats-pair">
         <div>
@@ -534,6 +558,18 @@ function renderPersonDetail(person) {
 
   document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
   document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
+  document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
+  const copyPhoneBtn = document.getElementById("detail-copy-phone");
+  if (copyPhoneBtn) {
+    copyPhoneBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(phones.join(", "));
+        showToast("已複製電話號碼");
+      } catch {
+        showToast("請長按號碼手動複製");
+      }
+    };
+  }
 
   document.querySelectorAll("#detail-filter-seg .seg-btn").forEach((btn) => {
     btn.onclick = () => {
@@ -673,6 +709,11 @@ function renderTierGuide() {
 
 function renderSettings() {
   const ratios = ratioDescriptions(state.settings);
+  const badTiers = RANK_TIERS.filter((t) => t.rank <= 2); // petty, blacklist, archEnemy
+  const callListPeople = state.people
+    .map((p) => ({ person: p, stats: computePersonStats(p, state.events, state.settings) }))
+    .filter(({ stats }) => getCallAction(stats.score, state.settings).id !== "none");
+
   mainEl.innerHTML = `
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="open-tier-guide">
       <div>
@@ -680,6 +721,40 @@ function renderSettings() {
         <div class="muted-text" style="font-size:12px;margin-top:2px">睇晒由「世仇冤家」到「生死之交」嘅升級線</div>
       </div>
       <span class="muted-text" style="font-size:18px">›</span>
+    </div>
+
+    <div class="section-title">通訊錄與來電門檻</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="font-size:14px;font-weight:600">🔇 靜音提醒門檻</span>
+        <select class="select-pill" id="sel-mute-tier">
+          ${badTiers
+            .map((t) => `<option value="${t.rank}" ${state.settings.muteTierRank === t.rank ? "selected" : ""}>${t.title}（${t.rangeText}）</option>`)
+            .join("")}
+        </select>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="font-size:14px;font-weight:600">🚫 封鎖來電門檻</span>
+        <select class="select-pill" id="sel-block-tier">
+          ${badTiers
+            .map((t) => `<option value="${t.rank}" ${state.settings.blockTierRank === t.rank ? "selected" : ""}>${t.title}（${t.rangeText}）</option>`)
+            .join("")}
+        </select>
+      </div>
+
+      <label class="btn secondary" style="text-align:center;display:block">
+        📇 批量匯入 iPhone 聯絡人 (.vcf)
+        <input id="input-import-vcf" type="file" accept=".vcf,text/vcard" style="display:none" />
+      </label>
+
+      <button class="btn secondary" id="btn-copy-calllist">
+        📋 複製目前靜音／封鎖名單號碼（${callListPeople.length} 人）
+      </button>
+
+      <div class="muted-text" style="font-size:12px;line-height:1.5">
+        ⚠️ <strong>iOS 網頁版限制說明</strong>：iPhone Safari 唔容許網頁直接讀取系統通訊錄或自動靜音／封鎖來電；你可以喺 iPhone「聯絡人」分享聯絡人為 <code>.vcf</code> 匯入電話，當對方跌到門檻時 App 會標示靜音／封鎖狀態。若要全自動系統封鎖（CallKit），需編譯原生 iOS App（見專案資料夾 <code>XiaoQiBu</code>）。
+      </div>
     </div>
 
     <div class="section-title">高中低分數權重</div>
@@ -736,6 +811,83 @@ function renderSettings() {
   document.getElementById("open-tier-guide").onclick = () => {
     ui.showTierGuide = true;
     render();
+  };
+
+  document.getElementById("sel-mute-tier").onchange = (e) => {
+    const val = Number(e.target.value);
+    state.settings.muteTierRank = val;
+    if (state.settings.blockTierRank > val) {
+      state.settings.blockTierRank = val;
+    }
+    saveState();
+    renderSettings();
+  };
+
+  document.getElementById("sel-block-tier").onchange = (e) => {
+    const val = Number(e.target.value);
+    state.settings.blockTierRank = val;
+    if (state.settings.muteTierRank < val) {
+      state.settings.muteTierRank = val;
+    }
+    saveState();
+    renderSettings();
+  };
+
+  document.getElementById("input-import-vcf").onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const cards = parseVCard(String(reader.result));
+      if (cards.length === 0) {
+        alert("呢個 .vcf 檔入面搵唔到聯絡人資料。");
+        return;
+      }
+      let added = 0;
+      let merged = 0;
+      for (const card of cards) {
+        const existing = state.people.find((p) => p.name === card.name);
+        if (existing) {
+          const prev = Array.isArray(existing.phoneNumbers) ? existing.phoneNumbers : [];
+          existing.phoneNumbers = [...new Set([...prev, ...card.phoneNumbers])];
+          merged += 1;
+        } else {
+          state.people.push({
+            id: uid(),
+            name: card.name,
+            relationship: "朋友",
+            avatarEmoji: "🙂",
+            note: "",
+            phoneNumbers: card.phoneNumbers,
+            createdAt: new Date().toISOString()
+          });
+          added += 1;
+        }
+      }
+      saveState();
+      renderSettings();
+      showToast(`已匯入：新增 ${added} 人、更新 ${merged} 人`);
+    };
+    reader.readAsText(file);
+  };
+
+  document.getElementById("btn-copy-calllist").onclick = async () => {
+    const lines = callListPeople.map(({ person, stats }) => {
+      const act = getCallAction(stats.score, state.settings);
+      const phones = (person.phoneNumbers || []).join(", ") || "未填電話";
+      return `${act.badge} | ${person.name} (${formatSigned(stats.score)}分): ${phones}`;
+    });
+    if (lines.length === 0) {
+      showToast("目前未有人達到靜音或封鎖門檻");
+      return;
+    }
+    const text = lines.join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("已複製靜音／封鎖名單");
+    } catch {
+      alert(text);
+    }
   };
 
   document.querySelectorAll("[data-step]").forEach((btn) => {
@@ -851,7 +1003,9 @@ function openPersonModal(editingPerson) {
     name: editingPerson?.name || "",
     relationship: editingPerson?.relationship || "朋友",
     avatarEmoji: editingPerson?.avatarEmoji || "🙂",
-    note: editingPerson?.note || ""
+    note: editingPerson?.note || "",
+    phoneNumbers: Array.isArray(editingPerson?.phoneNumbers) ? [...editingPerson.phoneNumbers] : [],
+    newPhone: ""
   };
 
   function draw() {
@@ -864,6 +1018,15 @@ function openPersonModal(editingPerson) {
       </div>
 
       <div class="field-group">
+        <div class="field-label">從 iPhone 通訊錄匯入</div>
+        <label class="btn secondary" style="text-align:center;display:block">
+          📇 揀選聯絡人卡片 (.vcf)
+          <input id="pm-vcf" type="file" accept=".vcf,text/vcard" style="display:none" />
+        </label>
+        <div class="muted-text" style="font-size:11px">喺 iPhone「聯絡人」按「分享聯絡人」儲存 .vcf 再匯入，即可自動填入名字同電話。</div>
+      </div>
+
+      <div class="field-group">
         <div class="field-label">基本資料</div>
         <input class="input" id="pm-name" placeholder="對方稱呼 / 名字（必填）" value="${escapeHtml(draft.name)}" />
         <input class="input" id="pm-rel" placeholder="關係（例如：同事、死黨）" value="${escapeHtml(draft.relationship)}" />
@@ -871,6 +1034,24 @@ function openPersonModal(editingPerson) {
           ${RELATIONSHIP_PRESETS.map(
             (r) => `<button type="button" class="chip ${draft.relationship === r ? "active" : ""}" data-rel="${r}">${r}</button>`
           ).join("")}
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">電話號碼（用於標示靜音 / 封鎖）</div>
+        ${draft.phoneNumbers
+          .map(
+            (ph, idx) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span style="font-size:14px">📞 ${escapeHtml(ph)}</span>
+            <button type="button" class="chip" data-del-phone="${idx}" style="color:var(--red)">移除</button>
+          </div>
+        `
+          )
+          .join("")}
+        <div style="display:flex;gap:8px">
+          <input class="input" id="pm-new-phone" type="tel" placeholder="輸入電話（例如 +852 9123 4567）" value="${escapeHtml(draft.newPhone)}" />
+          <button type="button" class="btn secondary" id="pm-add-phone" style="flex-shrink:0">加入</button>
         </div>
       </div>
 
@@ -893,7 +1074,27 @@ function openPersonModal(editingPerson) {
         const nameEl = document.getElementById("pm-name");
         const relEl = document.getElementById("pm-rel");
         const noteEl = document.getElementById("pm-note");
+        const newPhoneEl = document.getElementById("pm-new-phone");
         const saveBtn = document.getElementById("pm-save");
+
+        document.getElementById("pm-vcf").onchange = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const cards = parseVCard(String(reader.result));
+            if (cards.length > 0) {
+              const first = cards[0];
+              if (!draft.name.trim()) draft.name = first.name;
+              draft.phoneNumbers = [...new Set([...draft.phoneNumbers, ...first.phoneNumbers])];
+              draw();
+              showToast(`已讀取「${first.name}」資料`);
+            } else {
+              alert("搵唔到聯絡人資料。");
+            }
+          };
+          reader.readAsText(file);
+        };
 
         nameEl.oninput = (e) => {
           draft.name = e.target.value;
@@ -905,6 +1106,25 @@ function openPersonModal(editingPerson) {
         noteEl.oninput = (e) => {
           draft.note = e.target.value;
         };
+        newPhoneEl.oninput = (e) => {
+          draft.newPhone = e.target.value;
+        };
+
+        document.getElementById("pm-add-phone").onclick = () => {
+          const cleaned = draft.newPhone.trim();
+          if (cleaned && !draft.phoneNumbers.includes(cleaned)) {
+            draft.phoneNumbers.push(cleaned);
+          }
+          draft.newPhone = "";
+          draw();
+        };
+
+        modalSheet.querySelectorAll("[data-del-phone]").forEach((btn) => {
+          btn.onclick = () => {
+            draft.phoneNumbers.splice(Number(btn.dataset.delPhone), 1);
+            draw();
+          };
+        });
 
         modalSheet.querySelectorAll("[data-rel]").forEach((btn) => {
           btn.onclick = () => {
@@ -923,12 +1143,17 @@ function openPersonModal(editingPerson) {
         saveBtn.onclick = () => {
           const cleanName = draft.name.trim();
           if (!cleanName) return;
+          const pendingPhone = draft.newPhone.trim();
+          if (pendingPhone && !draft.phoneNumbers.includes(pendingPhone)) {
+            draft.phoneNumbers.push(pendingPhone);
+          }
           const cleanRel = draft.relationship.trim() || "其他";
           if (editingPerson) {
             editingPerson.name = cleanName;
             editingPerson.relationship = cleanRel;
             editingPerson.avatarEmoji = draft.avatarEmoji;
             editingPerson.note = draft.note.trim();
+            editingPerson.phoneNumbers = draft.phoneNumbers;
             showToast("已更新對象資料");
           } else {
             state.people.push({
@@ -937,6 +1162,7 @@ function openPersonModal(editingPerson) {
               relationship: cleanRel,
               avatarEmoji: draft.avatarEmoji,
               note: draft.note.trim(),
+              phoneNumbers: draft.phoneNumbers,
               createdAt: new Date().toISOString()
             });
             showToast(`已新增「${cleanName}」`);
@@ -975,6 +1201,7 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
       const after = current - oldDelta + newDelta;
       const beforeTier = getTier(current);
       const afterTier = getTier(after);
+      const afterCall = getCallAction(after, state.settings);
 
       previewHtml = `
         <div class="preview-box">
@@ -991,6 +1218,11 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
                 : `等級維持喺「${afterTier.title}」`
             }
           </div>
+          ${
+            afterCall.id !== "none"
+              ? `<div style="font-size:12px;font-weight:700;color:${afterCall.color}">${afterCall.icon} 達到「${afterCall.title}」水平</div>`
+              : ""
+          }
         </div>
       `;
     }
