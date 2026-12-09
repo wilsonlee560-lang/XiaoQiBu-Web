@@ -1,0 +1,349 @@
+export const DEFAULT_SETTINGS = Object.freeze({
+  lowWeight: 1,
+  mediumWeight: 3,
+  highWeight: 9
+});
+
+export const DEED_KINDS = Object.freeze({
+  good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "💚" },
+  bad: { id: "bad", title: "壞事", actionLabel: "扣分（記過）", icon: "💢" }
+});
+
+export const DEED_LEVELS = Object.freeze({
+  low: {
+    id: "low",
+    title: "低級",
+    shortTitle: "低",
+    goodHint: "例如：順手幫買飲品、提醒帶遮、講句鼓勵說話",
+    badHint: "例如：遲到少少、已讀不回、講咗句唔中聽嘅說話"
+  },
+  medium: {
+    id: "medium",
+    title: "中級",
+    shortTitle: "中",
+    goodHint: "例如：專登幫手頂更、請食飯、主動幫手搬嘢",
+    badHint: "例如：臨時放飛機、背後講壞話、推卸責任"
+  },
+  high: {
+    id: "high",
+    title: "高級",
+    shortTitle: "高",
+    goodHint: "例如：借錢救急、關鍵時刻力撐、雪中送炭",
+    badHint: "例如：嚴重背叛、當眾落面、借錢唔還"
+  }
+});
+
+export const RANK_TIERS = Object.freeze([
+  {
+    rank: 6,
+    id: "soulmate",
+    title: "生死之交",
+    subtitle: "無條件力撐，功德無量！",
+    rangeText: "+20 分或以上",
+    min: 20,
+    max: null,
+    icon: "👑",
+    color: "#d99e14"
+  },
+  {
+    rank: 5,
+    id: "benefactor",
+    title: "超級貴人",
+    subtitle: "成日幫到手，值得請食飯。",
+    rangeText: "+10 至 +19 分",
+    min: 10,
+    max: 19,
+    icon: "✨",
+    color: "#12a685"
+  },
+  {
+    rank: 4,
+    id: "kind",
+    title: "好人好事",
+    subtitle: "相處舒服，好感度上升中。",
+    rangeText: "+3 至 +9 分",
+    min: 3,
+    max: 9,
+    icon: "👍",
+    color: "#28ad57"
+  },
+  {
+    rank: 3,
+    id: "neutral",
+    title: "普通路人",
+    subtitle: "功過相抵，暫時平手。",
+    rangeText: "-2 至 +2 分",
+    min: -2,
+    max: 2,
+    icon: "🙂",
+    color: "#7c7c80"
+  },
+  {
+    rank: 2,
+    id: "petty",
+    title: "有啲小氣",
+    subtitle: "開始扣分，記落小器簿！",
+    rangeText: "-3 至 -9 分",
+    min: -9,
+    max: -3,
+    icon: "⚠️",
+    color: "#f57c00"
+  },
+  {
+    rank: 1,
+    id: "blacklist",
+    title: "黑名單預備",
+    subtitle: "劣跡斑斑，需要好多好事補鑊。",
+    rangeText: "-10 至 -19 分",
+    min: -19,
+    max: -10,
+    icon: "🔥",
+    color: "#e6402e"
+  },
+  {
+    rank: 0,
+    id: "archEnemy",
+    title: "世仇冤家",
+    subtitle: "頭號黑名單，記足一世！",
+    rangeText: "-20 分或以下",
+    min: null,
+    max: -20,
+    icon: "🚫",
+    color: "#941c38"
+  }
+]);
+
+export function sanitizeSettings(raw = {}) {
+  const toPositiveInt = (val, fallback) => {
+    const num = Number(val);
+    return Number.isFinite(num) && num >= 1 ? Math.round(num) : fallback;
+  };
+  return {
+    lowWeight: toPositiveInt(raw.lowWeight, DEFAULT_SETTINGS.lowWeight),
+    mediumWeight: toPositiveInt(raw.mediumWeight, DEFAULT_SETTINGS.mediumWeight),
+    highWeight: toPositiveInt(raw.highWeight, DEFAULT_SETTINGS.highWeight)
+  };
+}
+
+export function weightForLevel(level, settings = DEFAULT_SETTINGS) {
+  const s = sanitizeSettings(settings);
+  if (level === "high") return s.highWeight;
+  if (level === "medium") return s.mediumWeight;
+  return s.lowWeight;
+}
+
+export function pointsFor(kind, level, settings = DEFAULT_SETTINGS) {
+  const mag = weightForLevel(level, settings);
+  return kind === "good" ? mag : -mag;
+}
+
+export function formatSigned(num) {
+  return num > 0 ? `+${num}` : `${num}`;
+}
+
+export function getTier(score) {
+  for (const tier of RANK_TIERS) {
+    const aboveMin = tier.min === null || score >= tier.min;
+    const belowMax = tier.max === null || score <= tier.max;
+    if (aboveMin && belowMax) return tier;
+  }
+  return RANK_TIERS[RANK_TIERS.length - 1];
+}
+
+export function getTierProgress(score) {
+  const current = getTier(score);
+  const higher = RANK_TIERS.find((t) => t.rank === current.rank + 1) || null;
+  const lower = RANK_TIERS.find((t) => t.rank === current.rank - 1) || null;
+
+  const toUpgrade = higher && higher.min !== null ? Math.max(0, higher.min - score) : null;
+  const toDowngrade = lower && lower.max !== null ? Math.max(0, score - lower.max) : null;
+
+  let ratio = 0.08;
+  if (current.min !== null && current.max !== null) {
+    const span = current.max - current.min + 1;
+    const pos = score - current.min + 1;
+    ratio = Math.min(Math.max(pos / span, 0.08), 1);
+  } else if (current.id === "soulmate") {
+    ratio = 1;
+  } else {
+    ratio = 0.06;
+  }
+
+  return { current, higher, lower, toUpgrade, toDowngrade, ratio };
+}
+
+export function offsetAdvice(score, settings = DEFAULT_SETTINGS) {
+  if (score >= 0) return null;
+  const s = sanitizeSettings(settings);
+  const debt = Math.abs(score);
+  const lowNeeded = Math.ceil(debt / s.lowWeight);
+
+  let remaining = debt;
+  const highCount = Math.floor(remaining / s.highWeight);
+  remaining %= s.highWeight;
+  const medCount = Math.floor(remaining / s.mediumWeight);
+  remaining %= s.mediumWeight;
+  const lowCount = Math.ceil(remaining / s.lowWeight);
+
+  const parts = [];
+  if (highCount > 0) parts.push(`${highCount} 個高級`);
+  if (medCount > 0) parts.push(`${medCount} 個中級`);
+  if (lowCount > 0) parts.push(`${lowCount} 個低級`);
+
+  if (parts.length === 1 && highCount === 0 && medCount === 0) {
+    return `目前負 ${debt} 分：需要 ${lowNeeded} 個低級好事才可抵消歸零。`;
+  }
+  return `目前負 ${debt} 分：需要 ${lowNeeded} 個低級好事（或 ${parts.join(" + ")}好事）才可抵消歸零。`;
+}
+
+export function ratioDescriptions(settings = DEFAULT_SETTINGS) {
+  const s = sanitizeSettings(settings);
+  const lowPerMed = Math.ceil(s.mediumWeight / s.lowWeight);
+  const medPerHigh = Math.ceil(s.highWeight / s.mediumWeight);
+  return {
+    lowPerMedium: `${lowPerMed} 個低級好事才能抵消 1 個中級壞事`,
+    mediumPerHigh: `${medPerHigh} 個中級好事才能抵消 1 個高級壞事`
+  };
+}
+
+export function computePersonStats(person, events, settings = DEFAULT_SETTINGS) {
+  const personEvents = events
+    .filter((e) => e.personId === person.id)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  let score = 0;
+  let goodCount = 0;
+  let badCount = 0;
+  const breakdown = {
+    good: { low: 0, medium: 0, high: 0 },
+    bad: { low: 0, medium: 0, high: 0 }
+  };
+
+  for (const ev of personEvents) {
+    score += pointsFor(ev.kind, ev.level, settings);
+    if (ev.kind === "good") {
+      goodCount += 1;
+      if (breakdown.good[ev.level] !== undefined) breakdown.good[ev.level] += 1;
+    } else {
+      badCount += 1;
+      if (breakdown.bad[ev.level] !== undefined) breakdown.bad[ev.level] += 1;
+    }
+  }
+
+  const lastUpdated = personEvents.length > 0 ? personEvents[0].date : person.createdAt;
+  return {
+    score,
+    tier: getTier(score),
+    events: personEvents,
+    goodCount,
+    badCount,
+    breakdown,
+    lastUpdated
+  };
+}
+
+export function createSampleData() {
+  const now = Date.now();
+  const day = 86400000;
+  const p1 = {
+    id: "sample-p1",
+    name: "阿明",
+    relationship: "同事",
+    avatarEmoji: "😎",
+    note: "同組做 Project，功過有時參半",
+    createdAt: new Date(now - 14 * day).toISOString()
+  };
+  const p2 = {
+    id: "sample-p2",
+    name: "嘉欣",
+    relationship: "死黨",
+    avatarEmoji: "🥰",
+    note: "由細玩到大，次次有事都第一時間撐",
+    createdAt: new Date(now - 30 * day).toISOString()
+  };
+  const p3 = {
+    id: "sample-p3",
+    name: "陳先生",
+    relationship: "鄰居",
+    avatarEmoji: "😤",
+    note: "成日半夜嘈醒人，記住佢先",
+    createdAt: new Date(now - 10 * day).toISOString()
+  };
+
+  const events = [
+    {
+      id: "sample-e1",
+      personId: p1.id,
+      title: "臨開會前先話份簡報未做完",
+      note: "搞到要臨時幫佢執手尾",
+      date: new Date(now - 7 * day).toISOString(),
+      kind: "bad",
+      level: "medium"
+    },
+    {
+      id: "sample-e2",
+      personId: p1.id,
+      title: "順手幫買凍檸茶",
+      note: "",
+      date: new Date(now - 5 * day).toISOString(),
+      kind: "good",
+      level: "low"
+    },
+    {
+      id: "sample-e3",
+      personId: p1.id,
+      title: "幫手拎外賣上嚟",
+      note: "",
+      date: new Date(now - 3 * day).toISOString(),
+      kind: "good",
+      level: "low"
+    },
+    {
+      id: "sample-e4",
+      personId: p1.id,
+      title: "主動分享好用的 Excel 捷徑",
+      note: "",
+      date: new Date(now - 1 * day).toISOString(),
+      kind: "good",
+      level: "low"
+    },
+    {
+      id: "sample-e5",
+      personId: p2.id,
+      title: "病到七彩嗰陣專登送藥同買粥",
+      note: "",
+      date: new Date(now - 12 * day).toISOString(),
+      kind: "good",
+      level: "high"
+    },
+    {
+      id: "sample-e6",
+      personId: p2.id,
+      title: "生日請食大餐兼準備手寫卡",
+      note: "",
+      date: new Date(now - 4 * day).toISOString(),
+      kind: "good",
+      level: "medium"
+    },
+    {
+      id: "sample-e7",
+      personId: p3.id,
+      title: "講好唔好霸住走廊放雜物，轉頭又放返出來",
+      note: "",
+      date: new Date(now - 6 * day).toISOString(),
+      kind: "bad",
+      level: "medium"
+    },
+    {
+      id: "sample-e8",
+      personId: p3.id,
+      title: "凌晨兩點開大音響仲發脾氣",
+      note: "",
+      date: new Date(now - 2 * day).toISOString(),
+      kind: "bad",
+      level: "high"
+    }
+  ];
+
+  return { people: [p1, p2, p3], events };
+}
