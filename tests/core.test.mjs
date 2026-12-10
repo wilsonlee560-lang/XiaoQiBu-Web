@@ -2,13 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SETTINGS,
+  SPECIES,
   UI_THEMES,
   VILLAIN_CHANTS,
+  VILLAIN_TOOLS,
   computePersonStats,
   createSampleData,
   getCallAction,
+  getResolvedTier,
   getTier,
   getTierProgress,
+  getTierTitle,
   offsetAdvice,
   parseVCard,
   pointsFor,
@@ -67,6 +71,7 @@ test("sample data calculates expected scores and tiers", () => {
 
   assert.equal(s3.score, -12);
   assert.equal(s3.tier.id, "blacklist");
+  assert.equal(people[2].facePhoto, "./assets/MrChing.jpg");
 
   const prog = getTierProgress(s1.score);
   assert.equal(prog.toUpgrade, 3);
@@ -126,4 +131,25 @@ test("zoneChant returns body-part-matched chants", () => {
   assert.match(zoneChant(0.5, 0.28), /小人嘴/);
   assert.match(zoneChant(0.15, 0.48), /小人手/);
   assert.match(zoneChant(0.5, 0.85), /小人腳/);
+});
+
+test("species and human relationship produce custom rank titles", () => {
+  assert.ok(SPECIES.human && SPECIES.alien && SPECIES.cat && SPECIES.dog);
+  assert.equal(getTierTitle(-20, "alien"), "邪惡宇宙大魔王");
+  assert.equal(getTierTitle(25, "alien"), "星際救世主");
+  assert.equal(getTierTitle(-12, "human", "同事"), "豬隊友");
+  assert.equal(getTierTitle(22, "human", "同事"), "神級拍檔");
+  assert.equal(getTierTitle(20, "cat"), "至高無上貓皇");
+  assert.equal(getTierTitle(-20, "dog"), "地獄級拆家惡犬");
+
+  const resolved = getResolvedTier(-12, "human", "同事");
+  assert.equal(resolved.title, "豬隊友");
+});
+
+test("villainTool supports slipper, hammer, machete, duster, pan safely", () => {
+  assert.equal(VILLAIN_TOOLS.slipper.title, "紅黑人字拖");
+  assert.equal(VILLAIN_TOOLS.hammer.title, "大錘仔");
+  assert.equal(VILLAIN_TOOLS.machete.title, "開山刀");
+  assert.equal(sanitizeSettings({ villainTool: "machete" }).villainTool, "machete");
+  assert.equal(sanitizeSettings({ villainTool: "unknown" }).villainTool, "slipper");
 });

@@ -3,13 +3,45 @@ export const UI_THEMES = Object.freeze({
   notebook: { id: "notebook", title: "線縫小器簿", desc: "傳統線裝簿＋格仔紙＋3D 揭頁特效" }
 });
 
+export const SPECIES = Object.freeze({
+  human: { id: "human", title: "人類", icon: "🧑", paperLabel: "黃 紙 小 人", defaultEmoji: "🙂" },
+  alien: { id: "alien", title: "外星人", icon: "👽", paperLabel: "黃 紙 外 星 人", defaultEmoji: "👽" },
+  cat: { id: "cat", title: "貓", icon: "🐱", paperLabel: "黃 紙 貓", defaultEmoji: "🐱" },
+  dog: { id: "dog", title: "狗", icon: "🐶", paperLabel: "黃 紙 狗", defaultEmoji: "🐶" }
+});
+
+export const VILLAIN_TOOLS = Object.freeze({
+  slipper: { id: "slipper", title: "紅黑人字拖", icon: "🩴", actionLabel: "用紅黑人字拖大力打！", burstText: "💥 啪！" },
+  hammer: { id: "hammer", title: "大錘仔", icon: "🔨", actionLabel: "用大錘仔大力扑！", burstText: "💥 咚！" },
+  machete: { id: "machete", title: "開山刀", icon: "🔪", actionLabel: "用開山刀劈落去！", burstText: "⚡ 斬！" },
+  duster: { id: "duster", title: "雞毛掃", icon: "🪶", actionLabel: "用雞毛掃大力抽！", burstText: "💨 唰！" },
+  pan: { id: "pan", title: "平底鑊", icon: "🍳", actionLabel: "用平底鑊大力拍！", burstText: "🔔 噹！" }
+});
+
+// Rank order: [6: soulmate, 5: benefactor, 4: kind, 3: neutral, 2: petty, 1: blacklist, 0: archEnemy]
+export const SPECIES_TIER_TITLES = Object.freeze({
+  alien: ["星際救世主", "銀河好盟友", "友善星際旅人", "路過飛碟", "曳曳外星仔", "星球破壞者", "邪惡宇宙大魔王"],
+  cat: ["至高無上貓皇", "痴身天使貓", "乖巧主子", "高冷貓星人", "曳曳推杯貓", "半夜跑酷惡霸", "毀滅家具貓魔王"],
+  dog: ["終極忠犬天使", "貼心小暖狗", "乖乖搖尾仔", "路過汪星人", "偷食曳曳狗", "拆家破壞王", "地獄級拆家惡犬"]
+});
+
+export const HUMAN_RELATIONSHIP_TITLES = Object.freeze({
+  同事: ["神級拍檔", "職場貴人", "好幫手同事", "點頭同事", "卸膊同事", "豬隊友", "職場毒瘤"],
+  上司: ["絕世好老細", "識貨伯樂", "開明上司", "打工老細", "微管理上司", "無良腦細", "地獄慣老闆"],
+  伴侶: ["靈魂伴侶", "絕世好伴侶", "甜甜蜜蜜", "老夫老妻", "激氣另一半", "跪玻璃預備", "即刻分手對象"],
+  朋友: ["生死之交", "義氣死黨", "好傾朋友", "酒肉朋友", "放飛機慣犯", "損友", "絕交世仇"],
+  親戚: ["至親恩人", "好錫我嘅親人", "暖心親戚", "拜年親戚", "八卦親戚", "情勒大師", "斷絕來往親戚"],
+  鄰居: ["神仙好鄰居", "熱心街坊", "有禮鄰居", "點頭街坊", "嘈吵鄰居", "惡鄰居", "樓上鑽牆魔王"]
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   lowWeight: 1,
   mediumWeight: 3,
   highWeight: 9,
   muteTierRank: 1, // 黑名單預備 (-10 ~ -19)
   blockTierRank: 0, // 世仇冤家 (-20 以下)
-  uiTheme: "modern"
+  uiTheme: "modern",
+  villainTool: "slipper"
 });
 
 export const CALL_ACTIONS = Object.freeze({
@@ -151,6 +183,7 @@ export function sanitizeSettings(raw = {}) {
   const muteTierRank = clampRank(raw.muteTierRank, DEFAULT_SETTINGS.muteTierRank, 0, 2);
   const blockTierRank = clampRank(raw.blockTierRank, DEFAULT_SETTINGS.blockTierRank, 0, muteTierRank);
   const uiTheme = raw.uiTheme === "notebook" ? "notebook" : "modern";
+  const villainTool = VILLAIN_TOOLS[raw.villainTool] ? raw.villainTool : DEFAULT_SETTINGS.villainTool;
 
   return {
     lowWeight: toPositiveInt(raw.lowWeight, DEFAULT_SETTINGS.lowWeight),
@@ -158,7 +191,8 @@ export function sanitizeSettings(raw = {}) {
     highWeight: toPositiveInt(raw.highWeight, DEFAULT_SETTINGS.highWeight),
     muteTierRank,
     blockTierRank,
-    uiTheme
+    uiTheme,
+    villainTool
   };
 }
 
@@ -277,10 +311,50 @@ export function getTier(score) {
   return RANK_TIERS[RANK_TIERS.length - 1];
 }
 
-export function getTierProgress(score) {
-  const current = getTier(score);
-  const higher = RANK_TIERS.find((t) => t.rank === current.rank + 1) || null;
-  const lower = RANK_TIERS.find((t) => t.rank === current.rank - 1) || null;
+function resolveRelationshipGroup(relationship = "") {
+  const r = String(relationship).trim();
+  if (!r) return "";
+  if (r.includes("同事") || r.includes("拍檔")) return "同事";
+  if (r.includes("上司") || r.includes("老細") || r.includes("老闆")) return "上司";
+  if (r.includes("伴侶") || r.includes("另一半") || r.includes("男友") || r.includes("女友") || r.includes("老公") || r.includes("老婆")) return "伴侶";
+  if (r.includes("朋友") || r.includes("死黨") || r.includes("同學")) return "朋友";
+  if (r.includes("親戚") || r.includes("家人")) return "親戚";
+  if (r.includes("鄰居") || r.includes("街坊")) return "鄰居";
+  return "";
+}
+
+export function getTierTitle(tierOrScore, species = "human", relationship = "") {
+  const tier = typeof tierOrScore === "number" ? getTier(tierOrScore) : tierOrScore;
+  const idx = 6 - tier.rank; // 0 (soulmate) .. 6 (archEnemy)
+  const sp = SPECIES[species] ? species : "human";
+
+  if (sp !== "human" && SPECIES_TIER_TITLES[sp]) {
+    return SPECIES_TIER_TITLES[sp][idx] || tier.title;
+  }
+
+  const relKey = resolveRelationshipGroup(relationship);
+  if (relKey && HUMAN_RELATIONSHIP_TITLES[relKey]) {
+    return HUMAN_RELATIONSHIP_TITLES[relKey][idx] || tier.title;
+  }
+
+  return tier.title;
+}
+
+export function getResolvedTier(score, species = "human", relationship = "") {
+  const base = getTier(score);
+  return {
+    ...base,
+    title: getTierTitle(base, species, relationship)
+  };
+}
+
+export function getTierProgress(score, species = "human", relationship = "") {
+  const current = getResolvedTier(score, species, relationship);
+  const higherBase = RANK_TIERS.find((t) => t.rank === current.rank + 1) || null;
+  const lowerBase = RANK_TIERS.find((t) => t.rank === current.rank - 1) || null;
+
+  const higher = higherBase ? { ...higherBase, title: getTierTitle(higherBase, species, relationship) } : null;
+  const lower = lowerBase ? { ...lowerBase, title: getTierTitle(lowerBase, species, relationship) } : null;
 
   const toUpgrade = higher && higher.min !== null ? Math.max(0, higher.min - score) : null;
   const toDowngrade = lower && lower.max !== null ? Math.max(0, score - lower.max) : null;
@@ -357,10 +431,12 @@ export function computePersonStats(person, events, settings = DEFAULT_SETTINGS) 
     }
   }
 
+  const species = SPECIES[person.species] ? person.species : "human";
   const lastUpdated = personEvents.length > 0 ? personEvents[0].date : person.createdAt;
   return {
     score,
-    tier: getTier(score),
+    species,
+    tier: getResolvedTier(score, species, person.relationship || ""),
     events: personEvents,
     goodCount,
     badCount,
@@ -377,6 +453,7 @@ export function createSampleData() {
     name: "阿明",
     nickname: "遲到王",
     birthday: "1995年3月18日",
+    species: "human",
     relationship: "同事",
     avatarEmoji: "😎",
     note: "同組做 Project，功過有時參半",
@@ -387,6 +464,7 @@ export function createSampleData() {
     name: "嘉欣",
     nickname: "救命恩人",
     birthday: "1996年11月4日",
+    species: "human",
     relationship: "死黨",
     avatarEmoji: "🥰",
     note: "由細玩到大，次次有事都第一時間撐",
@@ -397,10 +475,23 @@ export function createSampleData() {
     name: "陳先生",
     nickname: "半夜DJ",
     birthday: "1988年7月22日",
+    species: "human",
     relationship: "鄰居",
     avatarEmoji: "😤",
+    facePhoto: "./assets/MrChing.jpg",
     note: "成日半夜嘈醒人，記住佢先",
     createdAt: new Date(now - 10 * day).toISOString()
+  };
+  const p4 = {
+    id: "sample-p4",
+    name: "阿星",
+    nickname: "飛碟鄰座",
+    birthday: "3020年9月9日",
+    species: "alien",
+    relationship: "其他",
+    avatarEmoji: "👽",
+    note: "成日用死光射人盆栽，已經去到宇宙級黑名單",
+    createdAt: new Date(now - 8 * day).toISOString()
   };
 
   const events = [
@@ -475,10 +566,37 @@ export function createSampleData() {
       date: new Date(now - 2 * day).toISOString(),
       kind: "bad",
       level: "high"
+    },
+    {
+      id: "sample-e9",
+      personId: p4.id,
+      title: "半夜開飛碟低飛吵醒成條街",
+      note: "",
+      date: new Date(now - 5 * day).toISOString(),
+      kind: "bad",
+      level: "high"
+    },
+    {
+      id: "sample-e10",
+      personId: p4.id,
+      title: "偷走地球人嘅凍檸茶配方",
+      note: "",
+      date: new Date(now - 3 * day).toISOString(),
+      kind: "bad",
+      level: "high"
+    },
+    {
+      id: "sample-e11",
+      personId: p4.id,
+      title: "臨走仲放低隻外星曱甴",
+      note: "",
+      date: new Date(now - 1 * day).toISOString(),
+      kind: "bad",
+      level: "medium"
     }
   ];
 
-  return { people: [p1, p2, p3], events };
+  return { people: [p1, p2, p3, p4], events };
 }
 
 export function zoneChant(relX, relY, hitIndex = 0) {

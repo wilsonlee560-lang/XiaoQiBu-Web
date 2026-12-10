@@ -14,7 +14,9 @@ const MIME = {
   ".mjs": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".png": "image/png"
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg"
 };
 
 export function createAppServer() {
@@ -29,7 +31,7 @@ export function createAppServer() {
       return;
     }
 
-    const ext = path.extname(safePath);
+    const ext = path.extname(safePath).toLowerCase();
     res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
     fs.createReadStream(safePath).pipe(res);
   });

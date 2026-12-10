@@ -3,14 +3,18 @@ import {
   DEED_KINDS,
   DEED_LEVELS,
   RANK_TIERS,
+  SPECIES,
   UI_THEMES,
   VILLAIN_CHANTS,
+  VILLAIN_TOOLS,
   computePersonStats,
   createSampleData,
   formatSigned,
   getCallAction,
+  getResolvedTier,
   getTier,
   getTierProgress,
+  getTierTitle,
   offsetAdvice,
   parseVCard,
   pointsFor,
@@ -38,10 +42,13 @@ const ui = {
   villainTargetId: null,
   villainCustomName: "無名小人",
   villainCustomBirthday: "",
+  villainCustomSpecies: "human",
   villainCustomPhoto: "",
   villainSessionHits: 0,
-  villainChant: "揀好對象，撳落去或者用拖鞋大力拍落小人紙公仔！",
-  villainIsBurning: false
+  villainChant: "揀好對象，撳落去或者用工具大力打落黃紙公仔！",
+  villainIsBurning: false,
+  guideSpecies: "human",
+  guideRelationship: ""
 };
 
 const topBarEl = document.getElementById("top-bar");
@@ -105,9 +112,15 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(String(raw));
+      const people = Array.isArray(parsed.people) ? parsed.people : [];
+      for (const p of people) {
+        if (p && typeof p.id === "string" && p.id.startsWith("sample-p3") && p.facePhoto === undefined) {
+          p.facePhoto = "./assets/MrChing.jpg";
+        }
+      }
       return {
-        people: Array.isArray(parsed.people) ? parsed.people : [],
+        people,
         events: Array.isArray(parsed.events) ? parsed.events : [],
         settings: sanitizeSettings(parsed.settings)
       };
@@ -377,12 +390,15 @@ function renderPeopleList() {
 
   const q = ui.search.trim().toLowerCase();
   const filtered = enriched
-    .filter(({ person }) => {
+    .filter(({ person, stats }) => {
       if (!q) return true;
+      const spTitle = (SPECIES[person.species] || SPECIES.human).title;
       return (
         person.name.toLowerCase().includes(q) ||
         (person.nickname || "").toLowerCase().includes(q) ||
         person.relationship.toLowerCase().includes(q) ||
+        spTitle.toLowerCase().includes(q) ||
+        stats.tier.title.toLowerCase().includes(q) ||
         (person.note || "").toLowerCase().includes(q)
       );
     })
@@ -462,6 +478,7 @@ function renderPeopleList() {
                   <div class="person-name-line">
                     <span class="person-name">${escapeHtml(person.name)}</span>
                     ${person.nickname ? `<span class="aka-tag">aka ${escapeHtml(person.nickname)}</span>` : ""}
+                    <span class="species-pill">${SPECIES[stats.species].icon} ${SPECIES[stats.species].title}</span>
                     <span class="rel-pill">${escapeHtml(person.relationship)}</span>
                   </div>
                   <div class="person-meta">
@@ -563,7 +580,8 @@ function renderLedgerBook() {
   }
 
   const { person, stats } = ordered[activeIdx];
-  const prog = getTierProgress(stats.score);
+  const speciesInfo = SPECIES[stats.species] || SPECIES.human;
+  const prog = getTierProgress(stats.score, stats.species, person.relationship || "");
   const advice = offsetAdvice(stats.score, state.settings);
   const callAction = getCallAction(stats.score, state.settings);
   const phones = Array.isArray(person.phoneNumbers) ? person.phoneNumbers : [];
@@ -601,7 +619,8 @@ function renderLedgerBook() {
               ${orderedTiers
                 .map((t) => {
                   const isActive = t.id === stats.tier.id;
-                  return `<span class="rank-dot ${isActive ? "active" : ""}" style="${isActive ? `background:${t.color};border-color:${t.color}` : ""}" title="${t.title}">${t.rank + 1}</span>`;
+                  const resolvedName = getTierTitle(t, stats.species, person.relationship || "");
+                  return `<span class="rank-dot ${isActive ? "active" : ""}" style="${isActive ? `background:${t.color};border-color:${t.color}` : ""}" title="${resolvedName}">${t.rank + 1}</span>`;
                 })
                 .join("")}
             </div>
@@ -667,9 +686,9 @@ function renderLedgerBook() {
             <div class="ledger-val" style="font-size:12px">
               ${person.nickname ? `aka ${escapeHtml(person.nickname)}` : `<span style="opacity:0.45">未填（aka ...）</span>`}
             </div>
-            <div style="margin-top:5px"><span class="ledger-en">BIRTHDAY & REL</span><span class="ledger-zh">生日 · 關係</span></div>
+            <div style="margin-top:5px"><span class="ledger-en">SPECIES · BIRTHDAY · REL</span><span class="ledger-zh">種族 · 生日 · 關係</span></div>
             <div class="ledger-val" style="font-size:12px">
-              ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
+              ${speciesInfo.icon} ${speciesInfo.title} · ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
             </div>
           </div>
           <div class="ledger-cell">
@@ -947,64 +966,168 @@ function renderTimeline() {
   bindEventRowClicks();
 }
 
-function slipperSvgHtml() {
+function toolSvgHtml(toolId = "slipper") {
+  if (toolId === "hammer") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Wooden handle on right -->
+        <rect x="36" y="22" width="68" height="10" rx="5" fill="#b97a45" stroke="#5d3818" stroke-width="2" />
+        <!-- Heavy hammer head at left striking tip -->
+        <rect x="8" y="6" width="32" height="42" rx="6" fill="#455a64" stroke="#212121" stroke-width="2.5" />
+        <rect x="8" y="10" width="10" height="34" rx="3" fill="#d83e40" />
+      </svg>
+    `;
+  }
+  if (toolId === "machete") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Dark wrapped handle on right -->
+        <rect x="74" y="21" width="32" height="11" rx="4" fill="#2c2c2e" stroke="#111111" stroke-width="2" />
+        <rect x="70" y="16" width="6" height="21" rx="2" fill="#8d6e63" stroke="#111111" stroke-width="1.5" />
+        <!-- Curved machete blade pointing left -->
+        <path d="M 70 18 L 28 16 Q 10 18 6 29 Q 18 39 48 36 L 70 33 Z"
+          fill="#cfd8dc" stroke="#37474f" stroke-width="2.2" stroke-linejoin="round" />
+        <path d="M 10 29 Q 22 36 52 34" fill="none" stroke="#ffffff" stroke-width="2" opacity="0.85" />
+      </svg>
+    `;
+  }
+  if (toolId === "duster") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Bamboo handle on right -->
+        <rect x="58" y="24" width="48" height="7" rx="3.5" fill="#d4a054" stroke="#7c5220" stroke-width="1.8" />
+        <!-- Fluffy red/gold feathers at left -->
+        <path d="M 62 27 C 52 10, 26 8, 10 18 C 20 22, 18 26, 8 28 C 18 31, 18 35, 11 40 C 28 47, 52 44, 62 27 Z"
+          fill="#d83e40" stroke="#7f1d1d" stroke-width="2" stroke-linejoin="round" />
+        <path d="M 54 27 C 44 17, 28 18, 18 24 C 28 27, 26 30, 19 33 C 30 37, 45 36, 54 27 Z"
+          fill="#fbc02d" opacity="0.85" />
+      </svg>
+    `;
+  }
+  if (toolId === "pan") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Handle on right -->
+        <rect x="52" y="23" width="52" height="8" rx="4" fill="#37474f" stroke="#111111" stroke-width="2" />
+        <!-- Cast-iron skillet head on left -->
+        <circle cx="30" cy="27" r="22" fill="#263238" stroke="#111111" stroke-width="2.5" />
+        <circle cx="30" cy="27" r="16" fill="#455a64" />
+        <path d="M 20 19 A 12 12 0 0 1 38 17" fill="none" stroke="#90a4ae" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+  // Default: 紅黑人字拖 (Red footbed + Black V-strap)
   return `
     <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
-      <!-- Outsole: rounded front toe on LEFT (x=4..30), heel on RIGHT (x=88..108) -->
       <path d="M 18 10 C 6 12, 4 20, 4 27 C 4 36, 8 44, 22 45 C 44 47, 74 44, 96 42 C 106 41, 108 34, 108 27 C 108 19, 105 13, 95 12 C 74 10, 42 7, 18 10 Z"
-        fill="#1e88e5" stroke="#0d47a1" stroke-width="2.5" />
-      <!-- Inner footbed highlight -->
+        fill="#d32f2f" stroke="#1c1c1e" stroke-width="2.5" />
       <path d="M 22 15 C 12 16, 10 21, 10 27 C 10 33, 13 39, 24 40 C 44 41, 72 39, 92 37 C 99 36, 101 32, 101 27 C 101 21, 99 17, 91 16 C 72 15, 44 13, 22 15 Z"
-        fill="#64b5f6" opacity="0.55" />
-      <!-- Traditional slipper strap across vamp -->
-      <path d="M 38 9 C 34 20, 34 34, 38 46 L 56 46 C 52 34, 52 20, 56 9 Z"
-        fill="#ffffff" stroke="#0d47a1" stroke-width="2" />
-      <path d="M 43 13 C 40 22, 40 32, 43 42" fill="none" stroke="#1e88e5" stroke-width="2.5" stroke-linecap="round" />
+        fill="#ef5350" opacity="0.65" />
+      <!-- Black Y / V flip-flop strap -->
+      <path d="M 24 27 L 54 11 L 58 17 L 34 27 L 58 37 L 54 43 Z"
+        fill="#1c1c1e" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" />
+      <circle cx="24" cy="27" r="3.2" fill="#1c1c1e" />
     </svg>
   `;
 }
 
-function paperDollHtml(name, birthdayText, nicknameText, photo) {
-  const dollPath =
+function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human") {
+  const sp = SPECIES[species] ? species : "human";
+  let dollPath =
     "M 127 86 C 154 92, 188 114, 192 146 C 194 162, 174 170, 166 154 C 160 140, 150 132, 144 138 C 144 166, 150 204, 158 236 C 162 254, 134 260, 126 240 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 240 C 86 260, 58 254, 62 236 C 70 204, 76 166, 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 A 38 38 0 1 1 127 86 Z";
+  let extraShadowParts = "";
+  let extraBodyParts = "";
+
+  if (sp === "alien") {
+    const antennae = `
+      <path d="M 92 22 Q 80 6 70 10" fill="none" stroke="#d83e40" stroke-width="3.5" stroke-linecap="round" />
+      <circle cx="68" cy="11" r="6" fill="#fdc948" stroke="#d83e40" stroke-width="3" />
+      <path d="M 128 22 Q 140 6 150 10" fill="none" stroke="#d83e40" stroke-width="3.5" stroke-linecap="round" />
+      <circle cx="152" cy="11" r="6" fill="#fdc948" stroke="#d83e40" stroke-width="3" />
+    `;
+    extraShadowParts = `
+      <g transform="translate(6, 5)">
+        <circle cx="68" cy="11" r="6" fill="#d83e40" />
+        <circle cx="152" cy="11" r="6" fill="#d83e40" />
+      </g>
+    `;
+    extraBodyParts = antennae;
+  } else if (sp === "cat") {
+    // Pointed cat ears + chubby torso + curled tail on right hip
+    dollPath =
+      "M 127 86 C 154 92, 186 114, 190 144 C 192 158, 173 166, 165 151 C 159 138, 150 132, 144 138 L 145 174 C 166 172, 188 156, 184 136 C 182 126, 194 123, 197 136 C 202 166, 174 188, 148 188 L 158 234 C 162 252, 134 258, 126 239 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 239 C 86 258, 58 252, 62 234 L 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 C 80 76, 72 62, 74 44 L 72 16 L 96 28 C 105 25, 115 25, 124 28 L 148 16 L 146 44 C 148 62, 140 76, 127 86 Z";
+  } else if (sp === "dog") {
+    // Floppy drooping dog ears on sides + wagging tail on right hip
+    dollPath =
+      "M 127 86 C 154 92, 186 114, 190 144 C 192 158, 173 166, 165 151 C 159 138, 150 132, 144 138 L 146 172 C 164 166, 176 154, 180 142 C 184 134, 194 140, 190 152 C 184 170, 166 184, 148 188 L 158 234 C 162 252, 134 258, 126 239 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 239 C 86 258, 58 252, 62 234 L 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 C 85 82, 79 75, 76 68 C 66 74, 58 64, 62 46 C 65 32, 76 26, 84 28 C 96 14, 124 14, 136 28 C 144 26, 155 32, 158 46 C 162 64, 154 74, 144 68 C 141 75, 135 82, 127 86 Z";
+  }
+
+  let defaultFaceSvg = `
+    <path d="M 86 38 Q 95 32 104 37" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+    <path d="M 116 37 Q 125 32 134 38" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+    <circle cx="95" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
+    <circle cx="95" cy="49" r="4.5" fill="#d83e40" />
+    <circle cx="93" cy="46.5" r="1.8" fill="#fdc948" />
+    <circle cx="97" cy="51.5" r="1.1" fill="#fdc948" />
+    <circle cx="125" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
+    <circle cx="125" cy="49" r="4.5" fill="#d83e40" />
+    <circle cx="123" cy="46.5" r="1.8" fill="#fdc948" />
+    <circle cx="127" cy="51.5" r="1.1" fill="#fdc948" />
+    <path d="M 108 61 Q 110 63 112 61" fill="none" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+    <path d="M 104 69 Q 110 74 116 69" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+  `;
+
+  if (sp === "alien") {
+    defaultFaceSvg = `
+      <ellipse cx="94" cy="49" rx="8.5" ry="11" transform="rotate(-14 94 49)" fill="#d83e40" />
+      <ellipse cx="126" cy="49" rx="8.5" ry="11" transform="rotate(14 126 49)" fill="#d83e40" />
+      <circle cx="92" cy="45" r="2.5" fill="#fdc948" />
+      <circle cx="124" cy="45" r="2.5" fill="#fdc948" />
+      <path d="M 103 69 Q 110 73 117 69" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+    `;
+  } else if (sp === "cat") {
+    defaultFaceSvg = `
+      <circle cx="96" cy="50" r="5" fill="#d83e40" />
+      <circle cx="124" cy="50" r="5" fill="#d83e40" />
+      <circle cx="94.5" cy="48.5" r="1.6" fill="#fdc948" />
+      <circle cx="122.5" cy="48.5" r="1.6" fill="#fdc948" />
+      <polygon points="107,58 113,58 110,62" fill="#d83e40" />
+      <path d="M 102 64 Q 106 69 110 64 Q 114 69 118 64" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+      <line x1="78" y1="56" x2="90" y2="58" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
+      <line x1="78" y1="63" x2="90" y2="62" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
+      <line x1="142" y1="56" x2="130" y2="58" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
+      <line x1="142" y1="63" x2="130" y2="62" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
+    `;
+  } else if (sp === "dog") {
+    defaultFaceSvg = `
+      <circle cx="96" cy="48" r="5" fill="#d83e40" />
+      <circle cx="124" cy="48" r="5" fill="#d83e40" />
+      <circle cx="94.5" cy="46.5" r="1.6" fill="#fdc948" />
+      <circle cx="122.5" cy="46.5" r="1.6" fill="#fdc948" />
+      <ellipse cx="110" cy="59" rx="5.5" ry="4" fill="#d83e40" />
+      <path d="M 102 66 Q 110 71 118 66" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+      <path d="M 107 69 Q 110 78 113 69" fill="#ef5350" stroke="#d83e40" stroke-width="1.4" />
+    `;
+  }
 
   const faceSvg = photo
     ? `
       <defs>
         <clipPath id="dollFaceClip">
-          <circle cx="110" cy="52" r="34" />
+          <circle cx="110" cy="52" r="32" />
         </clipPath>
       </defs>
-      <image href="${photo}" x="76" y="18" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#dollFaceClip)" />
-      <circle cx="110" cy="52" r="34" fill="none" stroke="#d83e40" stroke-width="2" stroke-dasharray="4 3" />
+      <image href="${photo}" x="78" y="20" width="64" height="64" preserveAspectRatio="xMidYMid slice" clip-path="url(#dollFaceClip)" />
+      <circle cx="110" cy="52" r="32" fill="none" stroke="#d83e40" stroke-width="2" stroke-dasharray="4 3" />
     `
-    : `
-      <!-- Eyebrows -->
-      <path d="M 86 38 Q 95 32 104 37" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
-      <path d="M 116 37 Q 125 32 134 38" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
-      <!-- Left sparkling eye -->
-      <circle cx="95" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
-      <circle cx="95" cy="49" r="4.5" fill="#d83e40" />
-      <circle cx="93" cy="46.5" r="1.8" fill="#fdc948" />
-      <circle cx="97" cy="51.5" r="1.1" fill="#fdc948" />
-      <line x1="87" y1="44" x2="84" y2="41" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
-      <line x1="90" y1="41" x2="88" y2="38" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
-      <!-- Right sparkling eye -->
-      <circle cx="125" cy="49" r="7.5" fill="none" stroke="#d83e40" stroke-width="1.8" />
-      <circle cx="125" cy="49" r="4.5" fill="#d83e40" />
-      <circle cx="123" cy="46.5" r="1.8" fill="#fdc948" />
-      <circle cx="127" cy="51.5" r="1.1" fill="#fdc948" />
-      <line x1="133" y1="44" x2="136" y2="41" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
-      <line x1="130" y1="41" x2="132" y2="38" stroke="#d83e40" stroke-width="1.3" stroke-linecap="round" />
-      <!-- Nose & mouth -->
-      <path d="M 108 61 Q 110 63 112 61" fill="none" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
-      <path d="M 104 69 Q 110 74 116 69" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
-    `;
+    : defaultFaceSvg;
 
   return `
     <div id="vh-doll-stage" class="paper-doll-stage">
       <svg class="paper-doll-svg" viewBox="0 0 220 266" aria-hidden="true">
+        ${extraShadowParts}
         <path d="${dollPath}" transform="translate(6, 5)" fill="#d83e40" />
+        ${extraBodyParts}
         <path d="${dollPath}" fill="#fdc948" stroke="#d83e40" stroke-width="3.5" stroke-linejoin="round" />
         ${faceSvg}
       </svg>
@@ -1054,16 +1177,19 @@ function renderVillainHitting() {
   if (active) ui.villainTargetId = active.person.id;
 
   const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
+  const targetSpecies = active ? active.stats.species : ui.villainCustomSpecies;
+  const speciesInfo = SPECIES[targetSpecies] || SPECIES.human;
+  const currentTool = VILLAIN_TOOLS[state.settings.villainTool] || VILLAIN_TOOLS.slipper;
   const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
   const birthdayDisplay = active
     ? (active.person.birthday || "吉時生辰")
     : (ui.villainCustomBirthday.trim() || "吉時生辰");
   const nicknameDisplay = active
-    ? (active.person.nickname ? `aka${active.person.nickname}` : "小人替身")
-    : "小人替身";
+    ? (active.person.nickname ? `aka${active.person.nickname}` : `${speciesInfo.title}替身`)
+    : `${speciesInfo.title}替身`;
   const targetSubText = active
-    ? `${active.person.nickname ? `aka ${active.person.nickname} · ` : ""}${active.person.birthday ? `🎂 ${active.person.birthday}` : "撳小人任何部位用拖鞋鞋頭打落去！"}`
-    : "撳小人任何部位用拖鞋鞋頭打落去！";
+    ? `${speciesInfo.icon} ${speciesInfo.title}${active.person.nickname ? ` · aka ${active.person.nickname}` : ""}${active.person.birthday ? ` · 🎂 ${active.person.birthday}` : ""}`
+    : `撳${speciesInfo.paperLabel.replaceAll(" ", "")}任何部位用${currentTool.title}打落去！`;
 
   mainEl.innerHTML = `
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -1074,12 +1200,19 @@ function renderVillainHitting() {
               ${sorted
                 .map(
                   ({ person, stats }) =>
-                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${person.avatarEmoji} ${escapeHtml(person.name)}${person.nickname ? ` (aka ${escapeHtml(person.nickname)})` : ""}（${stats.tier.title}）</option>`
+                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${SPECIES[stats.species].icon} ${escapeHtml(person.name)}${person.nickname ? ` (aka ${escapeHtml(person.nickname)})` : ""}（${stats.tier.title}）</option>`
                 )
                 .join("")}
             </select>`
           : `<input class="input" id="vh-custom-name" placeholder="輸入想打嘅對象稱呼" value="${escapeHtml(ui.villainCustomName)}" />
-             <input class="input" id="vh-custom-bday" placeholder="對方生日（選填，例如 1995年8月15日）" value="${escapeHtml(ui.villainCustomBirthday)}" />`
+             <input class="input" id="vh-custom-bday" placeholder="對方生日（選填，例如 1995年8月15日）" value="${escapeHtml(ui.villainCustomBirthday)}" />
+             <div class="tool-selector-row">
+               ${Object.values(SPECIES)
+                 .map(
+                   (sp) => `<button type="button" class="tool-chip ${ui.villainCustomSpecies === sp.id ? "active" : ""}" data-vh-species="${sp.id}">${sp.icon} ${sp.title}</button>`
+                 )
+                 .join("")}
+             </div>`
       }
     </div>
 
@@ -1089,11 +1222,11 @@ function renderVillainHitting() {
     </div>
 
     <div id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}" role="button" tabindex="0">
-      <div id="vh-slipper" class="slipper-striker">${slipperSvgHtml()}</div>
+      <div id="vh-slipper" class="slipper-striker">${toolSvgHtml(currentTool.id)}</div>
       <div id="vh-slap-ring" class="slap-ring" style="display:none"></div>
-      <div id="vh-burst" class="impact-burst" style="display:none">💥 啪！</div>
-      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : "黃 紙 小 人"}</div>
-      ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto)}
+      <div id="vh-burst" class="impact-burst" style="display:none">${currentTool.burstText}</div>
+      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : speciesInfo.paperLabel}</div>
+      ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto, targetSpecies)}
       <div style="font-size:12px;font-weight:700;opacity:0.85">${escapeHtml(targetSubText)}</div>
       <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
     </div>
@@ -1106,8 +1239,19 @@ function renderVillainHitting() {
       ${facePhoto ? `<button type="button" class="chip" id="vh-photo-remove" style="color:var(--red)">移除相片</button>` : ""}
     </div>
 
+    <div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">
+      <div class="field-label">打小人武器工具</div>
+      <div class="tool-selector-row">
+        ${Object.values(VILLAIN_TOOLS)
+          .map(
+            (tl) => `<button type="button" class="tool-chip ${currentTool.id === tl.id ? "active" : ""}" data-tool="${tl.id}">${tl.icon} ${tl.title}</button>`
+          )
+          .join("")}
+      </div>
+    </div>
+
     <div class="action-pair">
-      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>🩴 用拖鞋大力打！</button>
+      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>${currentTool.icon} ${currentTool.actionLabel}</button>
       <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>🔥 化寶送走</button>
     </div>
 
@@ -1148,6 +1292,21 @@ function renderVillainHitting() {
       if (bdayCol) bdayCol.textContent = ui.villainCustomBirthday.trim() || "吉時生辰";
     };
   }
+
+  document.querySelectorAll("[data-vh-species]").forEach((btn) => {
+    btn.onclick = () => {
+      ui.villainCustomSpecies = btn.dataset.vhSpecies;
+      renderVillainHitting();
+    };
+  });
+
+  document.querySelectorAll("[data-tool]").forEach((btn) => {
+    btn.onclick = () => {
+      state.settings.villainTool = btn.dataset.tool;
+      saveState();
+      renderVillainHitting();
+    };
+  });
 
   document.getElementById("vh-photo-input").onchange = async (e) => {
     const file = e.target.files?.[0];
@@ -1347,29 +1506,73 @@ function renderVillainHitting() {
 }
 
 function renderTierGuide() {
+  const relOptions = [
+    ["", "一般預設"],
+    ["同事", "同事"],
+    ["上司", "上司 / 老細"],
+    ["伴侶", "伴侶"],
+    ["朋友", "朋友 / 死黨"],
+    ["親戚", "親戚"],
+    ["鄰居", "鄰居"]
+  ];
+
   mainEl.innerHTML = `
-    <div class="card">
-      <div style="font-size:14px;color:var(--text-secondary);line-height:1.5">
-        每個對象最初由 <strong>0 分（普通路人）</strong> 開始。每次記低好事會加分並向高等級提升；記低壞事就會扣分並向下跌級。
+    <div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:13px;color:var(--text-secondary);line-height:1.5">
+        不同種族同人類關係會有專屬排行榜稱號！揀下面選項預覽各等級稱號：
       </div>
+      <div class="tool-selector-row">
+        ${Object.values(SPECIES)
+          .map(
+            (sp) => `<button type="button" class="tool-chip ${ui.guideSpecies === sp.id ? "active" : ""}" data-guide-sp="${sp.id}">${sp.icon} ${sp.title}</button>`
+          )
+          .join("")}
+      </div>
+      ${
+        ui.guideSpecies === "human"
+          ? `<div class="tool-selector-row">
+              ${relOptions
+                .map(
+                  ([val, label]) => `<button type="button" class="chip ${ui.guideRelationship === val ? "active" : ""}" data-guide-rel="${val}">${label}</button>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
     </div>
     <div class="card">
       ${RANK_TIERS.map(
-        (t) => `
+        (t) => {
+          const customTitle = getTierTitle(t, ui.guideSpecies, ui.guideRelationship);
+          return `
         <div class="tier-ladder-row">
           <div class="avatar-circle" style="width:40px;height:40px;font-size:20px;background:${t.color}22">${t.icon}</div>
           <div style="flex:1">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <strong style="color:${t.color}">${escapeHtml(t.title)}</strong>
+              <strong style="color:${t.color}">${escapeHtml(customTitle)}</strong>
               <span class="muted-text" style="font-size:12px;font-weight:700">${escapeHtml(t.rangeText)}</span>
             </div>
             <div class="muted-text" style="font-size:12px;margin-top:2px">${escapeHtml(t.subtitle)}</div>
           </div>
         </div>
-      `
+      `;
+        }
       ).join("")}
     </div>
   `;
+
+  document.querySelectorAll("[data-guide-sp]").forEach((btn) => {
+    btn.onclick = () => {
+      ui.guideSpecies = btn.dataset.guideSp;
+      renderTierGuide();
+    };
+  });
+  document.querySelectorAll("[data-guide-rel]").forEach((btn) => {
+    btn.onclick = () => {
+      ui.guideRelationship = btn.dataset.guideRel;
+      renderTierGuide();
+    };
+  });
 }
 
 function renderSettings() {
@@ -1547,6 +1750,7 @@ function renderSettings() {
             name: card.name,
             nickname: card.nickname || "",
             birthday: card.birthday || "",
+            species: "human",
             relationship: "朋友",
             avatarEmoji: "🙂",
             note: "",
@@ -1696,6 +1900,7 @@ function openPersonModal(editingPerson) {
     name: editingPerson?.name || "",
     nickname: editingPerson?.nickname || "",
     birthday: editingPerson?.birthday || "",
+    species: editingPerson?.species && SPECIES[editingPerson.species] ? editingPerson.species : "human",
     relationship: editingPerson?.relationship || "朋友",
     avatarEmoji: editingPerson?.avatarEmoji || "🙂",
     facePhoto: editingPerson?.facePhoto || "",
@@ -1735,6 +1940,17 @@ function openPersonModal(editingPerson) {
             </label>
             ${draft.facePhoto ? `<button type="button" class="chip" id="pm-remove-photo" style="color:var(--red);align-self:flex-start">移除相片頭像</button>` : ""}
           </div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">種族（影響稱號與打小人黃紙公仔）</div>
+        <div class="tool-selector-row">
+          ${Object.values(SPECIES)
+            .map(
+              (sp) => `<button type="button" class="tool-chip ${draft.species === sp.id ? "active" : ""}" data-sp="${sp.id}">${sp.icon} ${sp.title}</button>`
+            )
+            .join("")}
         </div>
       </div>
 
@@ -1869,6 +2085,18 @@ function openPersonModal(editingPerson) {
           };
         });
 
+        modalSheet.querySelectorAll("[data-sp]").forEach((btn) => {
+          btn.onclick = () => {
+            const nextSp = btn.dataset.sp;
+            const prevDefault = SPECIES[draft.species]?.defaultEmoji;
+            if (!draft.facePhoto && (!draft.avatarEmoji || draft.avatarEmoji === prevDefault)) {
+              draft.avatarEmoji = SPECIES[nextSp]?.defaultEmoji || "🙂";
+            }
+            draft.species = nextSp;
+            draw();
+          };
+        });
+
         modalSheet.querySelectorAll("[data-rel]").forEach((btn) => {
           btn.onclick = () => {
             draft.relationship = btn.dataset.rel;
@@ -1895,6 +2123,7 @@ function openPersonModal(editingPerson) {
             editingPerson.name = cleanName;
             editingPerson.nickname = draft.nickname.trim();
             editingPerson.birthday = draft.birthday.trim();
+            editingPerson.species = draft.species;
             editingPerson.relationship = cleanRel;
             editingPerson.avatarEmoji = draft.avatarEmoji;
             editingPerson.facePhoto = draft.facePhoto || "";
@@ -1907,6 +2136,7 @@ function openPersonModal(editingPerson) {
               name: cleanName,
               nickname: draft.nickname.trim(),
               birthday: draft.birthday.trim(),
+              species: draft.species,
               relationship: cleanRel,
               avatarEmoji: draft.avatarEmoji,
               facePhoto: draft.facePhoto || "",
@@ -1948,8 +2178,8 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
       const oldDelta = editingEvent ? pointsFor(editingEvent.kind, editingEvent.level, state.settings) : 0;
       const newDelta = pointsFor(draft.kind, draft.level, state.settings);
       const after = current - oldDelta + newDelta;
-      const beforeTier = getTier(current);
-      const afterTier = getTier(after);
+      const beforeTier = getResolvedTier(current, targetPerson.species || "human", targetPerson.relationship || "");
+      const afterTier = getResolvedTier(after, targetPerson.species || "human", targetPerson.relationship || "");
       const afterCall = getCallAction(after, state.settings);
 
       previewHtml = `

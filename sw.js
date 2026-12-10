@@ -1,4 +1,4 @@
-const CACHE_NAME = "xiaoqibu-pwa-v8";
+const CACHE_NAME = "xiaoqibu-pwa-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const ASSETS = [
   "./core.js",
   "./app.js",
   "./manifest.webmanifest",
+  "./assets/MrChing.jpg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png"
