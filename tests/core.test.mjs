@@ -3,15 +3,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   CALL_ACTIONS,
+  CAT_TOOLS,
   DEED_KINDS,
   DEED_LOG_PAGE_SIZE,
   DEFAULT_SETTINGS,
   RANK_TIERS,
   SPECIES,
+  SPECIES_CHANTS,
   UI_THEMES,
   VILLAIN_CHANTS,
   VILLAIN_TOOLS,
   computePersonStats,
+  computePhotoCropRect,
   createSampleData,
   getCallAction,
   getLedgerPageMeta,
@@ -240,6 +243,8 @@ test("all referenced icons exist in icons.js and render minimalist SVG markup", 
     ...Object.values(SPECIES).map((s) => s.defaultEmoji),
     ...Object.values(VILLAIN_TOOLS).map((t) => t.icon),
     ...Object.values(VILLAIN_TOOLS).map((t) => t.burstIcon),
+    ...Object.values(CAT_TOOLS).map((t) => t.icon),
+    ...Object.values(CAT_TOOLS).map((t) => t.burstIcon),
     ...Object.values(CALL_ACTIONS).map((c) => c.icon),
     ...Object.values(DEED_KINDS).map((d) => d.icon),
     ...RANK_TIERS.map((r) => r.icon),
@@ -285,4 +290,88 @@ test("zero emoji pictographs remain in XiaoQiBu-Web source files", () => {
     const matches = content.match(emojiRe) || [];
     assert.deepEqual(matches, [], `Found unexpected emoji in ${fileUrl.pathname}: ${matches.join(", ")}`);
   }
+});
+
+test("species chants differ by species and cat chants use gentle petting without hitting", () => {
+  const humanHead = zoneChant(0.5, 0.15, 0, "human");
+  const alienHead = zoneChant(0.5, 0.15, 0, "alien");
+  const dogHead = zoneChant(0.5, 0.15, 0, "dog");
+  const catHead = zoneChant(0.35, 0.65, 0, "cat");
+  const catTail = zoneChant(0.75, 0.15, 0, "cat");
+  const catPaws = zoneChant(0.75, 0.65, 0, "cat");
+  const catBack = zoneChant(0.5, 0.4, 0, "cat");
+
+  assert.notEqual(humanHead, alienHead);
+  assert.notEqual(humanHead, dogHead);
+  assert.notEqual(humanHead, catHead);
+
+  const allCatChants = [
+    catHead,
+    catTail,
+    catPaws,
+    catBack,
+    ...SPECIES_CHANTS.cat
+  ];
+  for (const chant of allCatChants) {
+    assert.equal(chant.includes("打"), false, `Cat chant should never contain 打: ${chant}`);
+  }
+  assert.match(catHead, /摸/);
+  assert.match(catTail, /摸/);
+  assert.match(catPaws, /摸/);
+});
+
+test("CAT_TOOLS provide petting hand and cat toys with valid icons and zero hitting copy", () => {
+  const expectedIds = ["petHand", "teaserWand", "laserPointer", "yarnBall", "catnipFish"];
+  assert.deepEqual(Object.keys(CAT_TOOLS), expectedIds);
+
+  for (const tool of Object.values(CAT_TOOLS)) {
+    assert.ok(Object.hasOwn(ICONS, tool.icon), `Missing CAT_TOOLS icon ${tool.icon}`);
+    assert.ok(Object.hasOwn(ICONS, tool.burstIcon), `Missing CAT_TOOLS burstIcon ${tool.burstIcon}`);
+    assert.equal(tool.title.includes("打"), false);
+    assert.equal(tool.actionLabel.includes("打"), false);
+    assert.equal(tool.burstText.includes("打"), false);
+  }
+
+  assert.equal(sanitizeSettings({ catTool: "teaserWand" }).catTool, "teaserWand");
+  assert.equal(sanitizeSettings({ catTool: "invalid" }).catTool, "petHand");
+});
+
+test("chevron-up-down icon is defined as SVG", () => {
+  assert.ok(Object.hasOwn(ICONS, "chevron-up-down"));
+  assert.match(ICONS["chevron-up-down"], /<path\b/);
+  assert.match(iconHtml("chevron-up-down"), /^<svg\b/);
+});
+
+test("computePhotoCropRect centers cover image at zoom=1 and clamps pan/zoom bounds", () => {
+  // 400x200 landscape into 240x240 viewport at zoom=1 => baseScale = 240/200 = 1.2 => 480x240
+  const centered = computePhotoCropRect(400, 200, 240, 1, 0, 0);
+  assert.equal(centered.zoom, 1);
+  assert.equal(centered.drawW, 480);
+  assert.equal(centered.drawH, 240);
+  assert.equal(centered.maxOffsetX, 120);
+  assert.equal(centered.maxOffsetY, 0);
+  assert.equal(centered.drawX, -120);
+  assert.equal(centered.drawY, 0);
+
+  // Zoom=2 with out-of-range offsets should clamp to [-maxOffset, maxOffset]
+  const zoomed = computePhotoCropRect(400, 200, 240, 2, 999, -999);
+  assert.equal(zoomed.zoom, 2);
+  assert.equal(zoomed.drawW, 960);
+  assert.equal(zoomed.drawH, 480);
+  assert.equal(zoomed.maxOffsetX, 360);
+  assert.equal(zoomed.maxOffsetY, 120);
+  assert.equal(zoomed.offsetX, 360);
+  assert.equal(zoomed.offsetY, -120);
+
+  // Zoom clamping (< 1 and > 3)
+  assert.equal(computePhotoCropRect(300, 300, 240, 0.2, 50, -50).zoom, 1);
+  assert.equal(computePhotoCropRect(300, 300, 240, 9.5, 0, 0).zoom, 3);
+});
+
+test("Web app renames 詳細資料 to 小器資料 and 恩怨等級 to 小器度", () => {
+  const appContent = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.equal(appContent.includes("詳細資料"), false);
+  assert.equal(appContent.includes("恩怨等級"), false);
+  assert.equal(appContent.includes("小器資料"), true);
+  assert.equal(appContent.includes("小器度"), true);
 });

@@ -18,6 +18,14 @@ export const VILLAIN_TOOLS = Object.freeze({
   pan: { id: "pan", title: "平底鑊", icon: "pan", actionLabel: "用平底鑊大力拍！", burstIcon: "impact-bell", burstText: "噹！" }
 });
 
+export const CAT_TOOLS = Object.freeze({
+  petHand: { id: "petHand", title: "溫柔摸摸手", icon: "cat-hand", actionLabel: "伸手溫柔摸下小貓！", burstIcon: "good", burstText: "呼嚕！" },
+  teaserWand: { id: "teaserWand", title: "逗貓棒", icon: "cat-wand", actionLabel: "揮動逗貓棒陪小貓玩！", burstIcon: "sparkle", burstText: "撲呀！" },
+  laserPointer: { id: "laserPointer", title: "雷射筆", icon: "cat-laser", actionLabel: "開雷射筆引小貓追光點！", burstIcon: "sparkle", burstText: "追呀！" },
+  yarnBall: { id: "yarnBall", title: "毛線波", icon: "cat-yarn", actionLabel: "碌個毛線波畀小貓撲！", burstIcon: "good", burstText: "喵嗚！" },
+  catnipFish: { id: "catnipFish", title: "貓草魚", icon: "cat-fish", actionLabel: "遞條貓草魚畀小貓抱抱！", burstIcon: "good", burstText: "蹭蹭！" }
+});
+
 // Rank order: [6: soulmate, 5: benefactor, 4: kind, 3: neutral, 2: petty, 1: blacklist, 0: archEnemy]
 export const SPECIES_TIER_TITLES = Object.freeze({
   alien: ["星際救世主", "銀河好盟友", "友善星際旅人", "路過飛碟", "曳曳外星仔", "星球破壞者", "邪惡宇宙大魔王"],
@@ -41,7 +49,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   muteTierRank: 1, // 黑名單預備 (-10 ~ -19)
   blockTierRank: 0, // 世仇冤家 (-20 以下)
   uiTheme: "modern",
-  villainTool: "slipper"
+  villainTool: "slipper",
+  catTool: "petHand"
 });
 
 export const CALL_ACTIONS = Object.freeze({
@@ -59,6 +68,30 @@ export const VILLAIN_CHANTS = Object.freeze([
   "打走小人消消氣，貴人即刻嚟幫手！",
   "啪啪啪！所有唔開心全部散晒！"
 ]);
+
+export const SPECIES_CHANTS = Object.freeze({
+  human: VILLAIN_CHANTS,
+  alien: [
+    "打你對外星天線，訊號即刻斷晒線！",
+    "打你隻小飛碟，兜唔到返母星！",
+    "打走外星衰運氣，地球回復和平！",
+    "死光射極都射唔中，地球人企硬！"
+  ],
+  dog: [
+    "打你個拆家小手，唔准再咬爛梳化！",
+    "打你個小狗肚腩，以後乖乖去廁所！",
+    "教訓完畢記住乖，下個月先有零食食！",
+    "汪汪叫都冇情講，唔准再亂吠鄰居！"
+  ],
+  cat: [
+    "摸下你個小貓頭，今日乖乖唔推水杯！",
+    "摸下你個小貓背，舒舒服服發出呼嚕聲！",
+    "摸下你條小貓尾，開心搖下唔好發脾氣！",
+    "輕輕摸下軟綿綿，唔好再抓爛張梳化！",
+    "陪你玩多陣逗貓棒，夜晚乖乖瞓覺唔跑酷！",
+    "摸摸貓仔消消氣，主子心情好我哋就安樂！"
+  ]
+});
 
 export const DEED_KINDS = Object.freeze({
   good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "good" },
@@ -184,6 +217,7 @@ export function sanitizeSettings(raw = {}) {
   const blockTierRank = clampRank(raw.blockTierRank, DEFAULT_SETTINGS.blockTierRank, 0, muteTierRank);
   const uiTheme = raw.uiTheme === "notebook" ? "notebook" : "modern";
   const villainTool = VILLAIN_TOOLS[raw.villainTool] ? raw.villainTool : DEFAULT_SETTINGS.villainTool;
+  const catTool = CAT_TOOLS[raw.catTool] ? raw.catTool : DEFAULT_SETTINGS.catTool;
 
   return {
     lowWeight: toPositiveInt(raw.lowWeight, DEFAULT_SETTINGS.lowWeight),
@@ -192,7 +226,8 @@ export function sanitizeSettings(raw = {}) {
     muteTierRank,
     blockTierRank,
     uiTheme,
-    villainTool
+    villainTool,
+    catTool
   };
 }
 
@@ -599,7 +634,32 @@ export function createSampleData() {
   return { people: [p1, p2, p3, p4], events };
 }
 
-export function zoneChant(relX, relY, hitIndex = 0) {
+export function zoneChant(relX, relY, hitIndex = 0, species = "human") {
+  const sp = SPECIES[species] ? species : "human";
+  if (sp === "cat") {
+    if (relX < 0.55 && relY >= 0.52) return "摸下你個小貓頭同下巴，舒舒服服呼嚕呼嚕！";
+    if (relX >= 0.55 && relY < 0.36) return "摸下你條小貓尾，尾尖輕輕擺動好開心！";
+    if (relX >= 0.55 && relY >= 0.52) return "摸下你隻肉球小貓爪，唔准再抓爛張梳化！";
+    const pool = SPECIES_CHANTS.cat;
+    return pool[Math.abs(Math.floor(hitIndex)) % pool.length];
+  }
+  if (sp === "alien") {
+    if (relY < 0.24) return "打你對外星天線，訊號即刻斷晒線！";
+    if (relY < 0.34) return "打你個外星大眼仔，死光以後射唔中！";
+    if (relY < 0.62 && (relX < 0.30 || relX > 0.70)) return "打你雙外星爪，唔准再偷地球嘢！";
+    if (relY >= 0.72) return "打你對外星腳，飛碟以後唔准亂泊！";
+    const pool = SPECIES_CHANTS.alien;
+    return pool[Math.abs(Math.floor(hitIndex)) % pool.length];
+  }
+  if (sp === "dog") {
+    if (relY < 0.24) return "打你個曳曳小狗頭，唔准再半夜亂吠！";
+    if (relY < 0.34) return "打你個小狗嘴，以後唔准再咬爛拖鞋！";
+    if (relY < 0.62 && (relX < 0.30 || relX > 0.70)) return "打你隻拆家手，唔准再抓爛張梳化！";
+    if (relY >= 0.72) return "打你對小狗腳，出街唔准再亂衝亂撞！";
+    const pool = SPECIES_CHANTS.dog;
+    return pool[Math.abs(Math.floor(hitIndex)) % pool.length];
+  }
+
   if (relY < 0.24) return "打你個小人頭，等你成日冇覺好瞓！";
   if (relY < 0.34) return "打你個小人嘴，講完壞話即時生痱滋！";
   if (relY < 0.62 && (relX < 0.30 || relX > 0.70)) {
@@ -686,4 +746,42 @@ export function resolveAdjacentLedgerTarget(
   }
 
   return null;
+}
+
+export function computePhotoCropRect(
+  imgW,
+  imgH,
+  viewportSize = 240,
+  zoom = 1,
+  offsetX = 0,
+  offsetY = 0
+) {
+  const safeImgW = Math.max(1, Number(imgW) || 1);
+  const safeImgH = Math.max(1, Number(imgH) || 1);
+  const safeViewport = Math.max(1, Number(viewportSize) || 240);
+  const rawZoom = Number(zoom);
+  const safeZoom = Math.min(3, Math.max(1, Number.isFinite(rawZoom) ? rawZoom : 1));
+
+  const baseScale = safeViewport / Math.min(safeImgW, safeImgH);
+  const drawW = safeImgW * baseScale * safeZoom;
+  const drawH = safeImgH * baseScale * safeZoom;
+  const maxOffsetX = Math.max(0, (drawW - safeViewport) / 2);
+  const maxOffsetY = Math.max(0, (drawH - safeViewport) / 2);
+
+  const rawX = Number(offsetX);
+  const rawY = Number(offsetY);
+  const clampedX = Math.min(maxOffsetX, Math.max(-maxOffsetX, Number.isFinite(rawX) ? rawX : 0));
+  const clampedY = Math.min(maxOffsetY, Math.max(-maxOffsetY, Number.isFinite(rawY) ? rawY : 0));
+
+  return {
+    zoom: safeZoom,
+    offsetX: clampedX,
+    offsetY: clampedY,
+    maxOffsetX,
+    maxOffsetY,
+    drawX: (safeViewport - drawW) / 2 + clampedX,
+    drawY: (safeViewport - drawH) / 2 + clampedY,
+    drawW,
+    drawH
+  };
 }

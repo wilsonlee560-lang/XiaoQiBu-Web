@@ -1,14 +1,17 @@
 import {
+  CAT_TOOLS,
   DEED_LOG_PAGE_SIZE,
   DEFAULT_SETTINGS,
   DEED_KINDS,
   DEED_LEVELS,
   RANK_TIERS,
   SPECIES,
+  SPECIES_CHANTS,
   UI_THEMES,
   VILLAIN_CHANTS,
   VILLAIN_TOOLS,
   computePersonStats,
+  computePhotoCropRect,
   createSampleData,
   formatSigned,
   getCallAction,
@@ -41,7 +44,7 @@ const state = loadState();
 const ui = {
   tab: "ranking", // ranking | book | timeline | villain | settings
   bookPersonId: null,
-  bookSubPage: 0, // 0 = 詳細資料, 1+ = DEED LOG pages
+  bookSubPage: 0, // 0 = 小器資料, 1+ = DEED LOG pages
   search: "",
   peopleFilter: "all", // all | good | neutral | grudge
   sortOption: "lowest", // lowest | highest | recent | name
@@ -66,6 +69,8 @@ const mainEl = document.getElementById("main-content");
 const tabBarEl = document.getElementById("tab-bar");
 const modalBackdrop = document.getElementById("modal-backdrop");
 const modalSheet = document.getElementById("modal-sheet");
+const cropModalBackdrop = document.getElementById("crop-modal-backdrop");
+const cropModalSheet = document.getElementById("crop-modal-sheet");
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
 let ledgerFlipTimer = null;
@@ -581,7 +586,7 @@ function renderLedgerBook() {
       <div class="card empty-state">
         <div class="empty-emoji">${iconHtml("book", 40)}</div>
         <div class="empty-title">小器簿未有任何人頁</div>
-        <div class="empty-desc">每人第 1 頁詳細資料，揭下一頁睇恩怨實錄！先新增第一個人物或加入示範資料。</div>
+        <div class="empty-desc">每人第 1 頁小器資料，揭下一頁睇恩怨實錄！先新增第一個人物或加入示範資料。</div>
         <button class="btn primary" id="book-add-person">新增第一個人物</button>
         <button class="btn secondary" id="book-sample-btn">加入示範資料睇效果</button>
       </div>
@@ -651,7 +656,7 @@ function renderLedgerBook() {
     : avatarIconHtml(person.avatarEmoji, 20);
 
   const pageLabel = pageMeta.isProfilePage
-    ? `第 1/${pageMeta.totalPages} 頁 · 詳細資料`
+    ? `第 1/${pageMeta.totalPages} 頁 · 小器資料`
     : `第 ${pageMeta.subPage + 1}/${pageMeta.totalPages} 頁 · DEED LOG${
         pageMeta.deedPageCount > 1 ? ` (${pageMeta.deedPageNumber}/${pageMeta.deedPageCount})` : ""
       }`;
@@ -662,7 +667,7 @@ function renderLedgerBook() {
       <div class="ledger-cell">
         <div><span class="ledger-en">DATE</span><span class="ledger-zh">更新日期</span></div>
         <div class="ledger-val" style="font-size:13px">${escapeHtml(dateText)}</div>
-        <div style="margin-top:7px"><span class="ledger-en">RANKING</span><span class="ledger-zh">恩怨等級</span></div>
+        <div style="margin-top:7px"><span class="ledger-en">RANKING</span><span class="ledger-zh">小器度</span></div>
         <div class="rank-circles">
           ${orderedTiers
             .map((t) => {
@@ -761,20 +766,14 @@ function renderLedgerBook() {
       </div>
       <div class="ledger-cell" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
         <div>
-          <div><span class="ledger-en">VILLAIN HITS</span><span class="ledger-zh">打小人</span></div>
-          <div class="ledger-val" style="font-size:13px">累計 ${person.villainHitCount || 0} 下</div>
+          <div><span class="ledger-en">${stats.species === "cat" ? "CAT PETS" : "VILLAIN HITS"}</span><span class="ledger-zh">${stats.species === "cat" ? "摸貓互動" : "打小人"}</span></div>
+          <div class="ledger-val" style="font-size:13px">${stats.species === "cat" ? `累計摸 ${person.villainHitCount || 0} 下` : `累計 ${person.villainHitCount || 0} 下`}</div>
         </div>
-        <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">${iconHtml("slipper", 13)} 去打</button>
+        <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">${stats.species === "cat" ? `${iconHtml("cat-hand", 13)} 去摸` : `${iconHtml("slipper", 13)} 去打`}</button>
       </div>
     </div>
 
-    <!-- 4. Quick Add Good / Bad -->
-    <div class="ledger-actions-bar">
-      <button class="big-action-btn good" id="detail-add-good" style="padding:10px;font-size:14px">＋ 記一筆好事</button>
-      <button class="big-action-btn bad" id="detail-add-bad" style="padding:10px;font-size:14px">－ 記一筆壞事</button>
-    </div>
-
-    <!-- 5. Teaser to Flip to Page 2 Deed Log -->
+    <!-- 4. Teaser to Flip to Page 2 Deed Log -->
     <button class="ledger-next-deed-teaser" id="ledger-goto-deeds-btn" type="button">
       <span class="inline-icon-wrap">${iconHtml("book", 15)} <span>揭下一頁睇 DEED LOG（共 ${stats.events.length} 筆恩怨實錄）</span></span>
       <span class="ledger-teaser-arrow">下一頁 ›</span>
@@ -829,34 +828,26 @@ function renderLedgerBook() {
 
   const bottomDockHtml = `
     <div class="ledger-person-dock" id="ledger-person-dock">
-      <div class="ledger-person-dock-head">
-        <span class="inline-icon-wrap">${iconHtml("user", 13)} <span>快速揀人揭過去</span></span>
-        <span>第 ${activeIdx + 1}/${ordered.length} 位</span>
-      </div>
-      <div class="ledger-person-strip" id="ledger-person-strip">
-        ${ordered
-          .map((entry) => {
-            const p = entry.person;
-            const s = entry.stats;
-            const isActive = p.id === person.id;
-            const thumb = p.facePhoto
-              ? `<img src="${p.facePhoto}" alt="${escapeHtml(p.name)}" />`
-              : avatarIconHtml(p.avatarEmoji, 18);
-            return `
-              <button
-                type="button"
-                class="ledger-person-pill ${isActive ? "active" : ""}"
-                data-jump-person="${p.id}"
-                aria-current="${isActive ? "page" : "false"}"
-              >
-                <span class="ledger-pill-avatar">${thumb}</span>
-                <span class="ledger-pill-name">${escapeHtml(p.name)}</span>
-                <span class="ledger-pill-score ${isActive ? "" : scoreColorClass(s.score)}">${formatSigned(s.score)}</span>
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
+      ${
+        pageMeta.isProfilePage
+          ? `<div class="ledger-dock-actions">
+              <button class="big-action-btn good" id="detail-add-good" style="padding:9px 10px;font-size:13px">＋ 記一筆好事</button>
+              <button class="big-action-btn bad" id="detail-add-bad" style="padding:9px 10px;font-size:13px">－ 記一筆壞事</button>
+            </div>`
+          : ""
+      }
+      <button type="button" class="ledger-quick-trigger" id="ledger-quick-pick-btn">
+        <span class="inline-icon-wrap" style="font-weight:700">${iconHtml("user", 15)} <span>快速揀人</span></span>
+        <span class="ledger-quick-current">
+          <span class="ledger-pill-avatar">${miniPortraitHtml}</span>
+          <span class="ledger-quick-name">${escapeHtml(person.name)}</span>
+          <span class="ledger-pill-score ${scoreColorClass(stats.score)}">${formatSigned(stats.score)}</span>
+        </span>
+        <span class="ledger-quick-count">
+          <span>第 ${activeIdx + 1}/${ordered.length} 位</span>
+          ${iconHtml("chevron-up-down", 14)}
+        </span>
+      </button>
     </div>
   `;
 
@@ -866,7 +857,7 @@ function renderLedgerBook() {
         <div class="ledger-page-banner">
           <div class="ledger-page-label">${pageLabel}</div>
           <div class="ledger-page-tabs">
-            <button type="button" class="ledger-page-tab ${pageMeta.isProfilePage ? "active" : ""}" id="ledger-tab-profile">詳細資料</button>
+            <button type="button" class="ledger-page-tab ${pageMeta.isProfilePage ? "active" : ""}" id="ledger-tab-profile">小器資料</button>
             <button type="button" class="ledger-page-tab ${!pageMeta.isProfilePage ? "active" : ""}" id="ledger-tab-deeds">DEED LOG (${stats.events.length})</button>
           </div>
         </div>
@@ -882,7 +873,7 @@ function renderLedgerBook() {
           <button class="chip" id="ledger-next-btn" ${nextTarget ? "" : "disabled"} style="${nextTarget ? "" : "opacity:0.38"}">下一頁 ›</button>
         </div>
 
-        <div class="ledger-tagline">小器簿 · 第 1 頁詳細資料 · 揭下一頁睇 DEED LOG · 左右掃動翻頁</div>
+        <div class="ledger-tagline">小器簿 · 第 1 頁小器資料 · 揭下一頁睇 DEED LOG · 左右掃動翻頁</div>
       </div>
     </div>
     ${bottomDockHtml}
@@ -898,7 +889,10 @@ function renderLedgerBook() {
     hitBtn.onclick = () => {
       ui.villainTargetId = person.id;
       ui.villainSessionHits = 0;
-      ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
+      ui.villainChant =
+        stats.species === "cat"
+          ? `準備好摸摸手同貓玩具！撳落「${person.name}」嘅黃紙貓溫柔摸下啦！`
+          : `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
       ui.tab = "villain";
       render();
     };
@@ -911,9 +905,12 @@ function renderLedgerBook() {
   if (ledgerPhotoInput) {
     ledgerPhotoInput.onchange = async (e) => {
       const file = e.target.files?.[0];
+      e.target.value = "";
       if (!file) return;
       try {
-        person.facePhoto = await fileToFaceDataUrl(file);
+        const dataUrl = await openPhotoCropper(file);
+        if (!dataUrl) return;
+        person.facePhoto = dataUrl;
         saveState();
         render();
         showToast("已更新相片頭像");
@@ -973,22 +970,9 @@ function renderLedgerBook() {
       flipLedgerTo(nextTarget.personId, nextTarget.subPage, "forward", nextTarget.resetFilter);
   }
 
-  document.querySelectorAll("[data-jump-person]").forEach((pill) => {
-    pill.onclick = () => {
-      const targetId = pill.dataset.jumpPerson;
-      const targetIdx = ordered.findIndex((x) => x.person.id === targetId);
-      if (targetIdx === -1) return;
-      if (targetId !== person.id) {
-        flipLedgerTo(targetId, 0, targetIdx > activeIdx ? "forward" : "backward", true);
-      } else if (pageMeta.subPage > 0) {
-        flipLedgerTo(person.id, 0, "backward", false);
-      }
-    };
-  });
-
-  const activePill = document.querySelector(".ledger-person-pill.active");
-  if (activePill && typeof activePill.scrollIntoView === "function") {
-    activePill.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+  const quickPickBtn = document.getElementById("ledger-quick-pick-btn");
+  if (quickPickBtn) {
+    quickPickBtn.onclick = () => openQuickPersonPickerModal(ordered, person.id, activeIdx, pageMeta.subPage);
   }
 
   // Horizontal swipe ONLY inside 小器簿 flips between pages & adjacent people
@@ -1124,6 +1108,72 @@ function renderTimeline() {
 }
 
 function toolSvgHtml(toolId = "slipper") {
+  if (toolId === "petHand") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Gentle petting forearm & hand reaching left -->
+        <rect x="66" y="19" width="40" height="16" rx="8" fill="#ffe0bd" stroke="#8d5524" stroke-width="2" />
+        <path d="M 70 20 C 56 16, 40 16, 22 20 C 14 22, 10 26, 14 30 C 18 33, 30 31, 42 30 L 20 34 C 13 35, 11 39, 16 42 C 22 44, 38 41, 52 38 C 60 36, 66 35, 72 34 Z"
+          fill="#ffdbac" stroke="#8d5524" stroke-width="2.2" stroke-linejoin="round" />
+        <path d="M 32 10 Q 38 4 44 10 M 48 9 Q 53 4 58 9" fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+  if (toolId === "teaserWand") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Wand stick on right -->
+        <rect x="54" y="23" width="52" height="6" rx="3" fill="#8e24aa" stroke="#4a148c" stroke-width="1.8" />
+        <!-- Elastic string & bell -->
+        <path d="M 54 26 Q 40 18 28 28" fill="none" stroke="#555555" stroke-width="1.6" stroke-dasharray="3 2" />
+        <circle cx="28" cy="28" r="4" fill="#fbc02d" stroke="#b7791f" stroke-width="1.5" />
+        <!-- Colorful cat wand feathers at left -->
+        <path d="M 28 28 C 20 14, 8 12, 6 22 C 14 23, 14 27, 6 30 C 13 34, 10 40, 18 42 C 25 38, 28 32, 28 28 Z"
+          fill="#ec407a" stroke="#880e4f" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M 24 27 C 18 20, 13 21, 10 26 C 16 28, 16 32, 13 35 C 19 36, 23 32, 24 27 Z"
+          fill="#ffd54f" opacity="0.9" />
+      </svg>
+    `;
+  }
+  if (toolId === "laserPointer") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Glowing red laser dot & beam on left -->
+        <circle cx="14" cy="27" r="9" fill="#ff5252" opacity="0.32" />
+        <circle cx="14" cy="27" r="4.5" fill="#ff1744" stroke="#ffffff" stroke-width="1.2" />
+        <line x1="22" y1="27" x2="54" y2="27" stroke="#ff1744" stroke-width="2.5" stroke-dasharray="5 3" stroke-linecap="round" />
+        <!-- Metallic laser pointer pen on right -->
+        <rect x="54" y="20" width="50" height="14" rx="5" fill="#cfd8dc" stroke="#37474f" stroke-width="2" />
+        <rect x="72" y="22" width="10" height="5" rx="2" fill="#d32f2f" />
+        <rect x="52" y="22" width="5" height="10" rx="1.5" fill="#455a64" />
+      </svg>
+    `;
+  }
+  if (toolId === "yarnBall") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Trailing yarn thread -->
+        <path d="M 52 34 Q 72 46 88 32 Q 98 22 106 30" fill="none" stroke="#29b6f6" stroke-width="3" stroke-linecap="round" />
+        <!-- Cozy yarn ball on left -->
+        <circle cx="32" cy="27" r="20" fill="#4fc3f7" stroke="#0277bd" stroke-width="2.2" />
+        <path d="M 16 20 Q 32 14 48 24 M 15 32 Q 30 24 46 36 M 22 10 Q 32 28 24 44 M 36 9 Q 42 26 36 45"
+          fill="none" stroke="#0277bd" stroke-width="1.8" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+  if (toolId === "catnipFish") {
+    return `
+      <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
+        <!-- Plush catnip fish toy facing left -->
+        <path d="M 12 27 C 24 12, 54 11, 74 22 L 96 12 L 90 27 L 96 42 L 74 32 C 54 43, 24 42, 12 27 Z"
+          fill="#ffab40" stroke="#bf360c" stroke-width="2.2" stroke-linejoin="round" />
+        <circle cx="27" cy="24" r="3.2" fill="#212121" />
+        <circle cx="26" cy="23" r="1" fill="#ffffff" />
+        <path d="M 42 18 Q 48 27 42 36 M 54 17 Q 60 27 54 37 M 65 20 Q 70 27 65 34"
+          fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    `;
+  }
   if (toolId === "hammer") {
     return `
       <svg viewBox="0 0 112 54" width="112" height="54" aria-hidden="true">
@@ -1210,9 +1260,20 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
     `;
     extraBodyParts = antennae;
   } else if (sp === "cat") {
-    // Pointed cat ears + chubby torso + curled tail on right hip
+    // Crouching prowling yellow paper tiger/cat inspired by HK traditional paper effigy (content3_decorate_4.png)
     dollPath =
-      "M 127 86 C 154 92, 186 114, 190 144 C 192 158, 173 166, 165 151 C 159 138, 150 132, 144 138 L 145 174 C 166 172, 188 156, 184 136 C 182 126, 194 123, 197 136 C 202 166, 174 188, 148 188 L 158 234 C 162 252, 134 258, 126 239 C 120 222, 114 204, 110 196 C 106 204, 100 222, 94 239 C 86 258, 58 252, 62 234 L 76 138 C 70 132, 60 140, 54 154 C 46 170, 26 162, 28 146 C 32 114, 66 92, 93 86 C 80 76, 72 62, 74 44 L 72 16 L 96 28 C 105 25, 115 25, 124 28 L 148 16 L 146 44 C 148 62, 140 76, 127 86 Z";
+      "M 168 20 C 180 28, 178 46, 170 62 C 166 72, 168 90, 170 106 L 188 124 C 194 132, 190 144, 180 148 L 166 154 C 158 156, 152 146, 156 138 L 160 128 L 142 122 C 138 134, 134 148, 134 160 L 148 188 C 154 200, 152 216, 140 220 C 130 224, 122 214, 122 202 L 116 186 C 106 202, 88 210, 68 206 C 46 202, 34 182, 42 160 C 44 152, 44 140, 44 128 C 44 118, 56 118, 66 128 C 76 124, 88 126, 98 132 L 112 124 L 114 140 C 118 124, 114 108, 102 96 C 94 88, 92 78, 94 68 C 104 54, 122 38, 144 30 C 154 26, 162 18, 168 20 Z";
+    extraShadowParts = `
+      <path d="M 38 228 L 164 102 L 184 122 L 58 248 Q 44 242 38 228 Z"
+        fill="#eef3ea" stroke="#d83e40" stroke-width="1.6" stroke-linejoin="round" opacity="0.9" />
+    `;
+    extraBodyParts = `
+      <!-- Traditional crimson tabby/tiger back stripes & paw toe marks -->
+      <path d="M 140 44 Q 156 50 160 64 M 126 60 Q 144 68 150 84 M 112 76 Q 134 86 142 104 M 106 96 Q 124 106 128 120"
+        fill="none" stroke="#d83e40" stroke-width="3" stroke-linecap="round" />
+      <path d="M 164 146 L 170 152 M 172 143 L 178 148 M 128 212 L 130 220 M 136 210 L 139 218"
+        fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+    `;
   } else if (sp === "dog") {
     // Floppy drooping dog ears on sides + wagging tail on right hip
     dollPath =
@@ -1244,16 +1305,22 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
     `;
   } else if (sp === "cat") {
     defaultFaceSvg = `
-      <circle cx="96" cy="50" r="5" fill="#d83e40" />
-      <circle cx="124" cy="50" r="5" fill="#d83e40" />
-      <circle cx="94.5" cy="48.5" r="1.6" fill="#fdc948" />
-      <circle cx="122.5" cy="48.5" r="1.6" fill="#fdc948" />
-      <polygon points="107,58 113,58 110,62" fill="#d83e40" />
-      <path d="M 102 64 Q 106 69 110 64 Q 114 69 118 64" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
-      <line x1="78" y1="56" x2="90" y2="58" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
-      <line x1="78" y1="63" x2="90" y2="62" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
-      <line x1="142" y1="56" x2="130" y2="58" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
-      <line x1="142" y1="63" x2="130" y2="62" stroke="#d83e40" stroke-width="1.5" stroke-linecap="round" />
+      <!-- Forehead tabby markings -->
+      <path d="M 73 142 Q 82 145 91 142 M 75 148 Q 82 151 89 148 M 82 140 L 82 153"
+        fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+      <!-- Feline eyes -->
+      <circle cx="67" cy="166" r="5" fill="#d83e40" />
+      <circle cx="96" cy="166" r="5" fill="#d83e40" />
+      <circle cx="65.5" cy="164.5" r="1.7" fill="#fdc948" />
+      <circle cx="94.5" cy="164.5" r="1.7" fill="#fdc948" />
+      <!-- Nose & :3 mouth -->
+      <polygon points="78,174 85,174 81.5,178" fill="#d83e40" />
+      <path d="M 73 181 Q 77.5 186 81.5 181 Q 85.5 186 90 181" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+      <!-- Whiskers -->
+      <line x1="46" y1="168" x2="59" y2="171" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="45" y1="176" x2="58" y2="176" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="116" y1="168" x2="104" y2="171" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="117" y1="176" x2="105" y2="176" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
     `;
   } else if (sp === "dog") {
     defaultFaceSvg = `
@@ -1267,15 +1334,19 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
     `;
   }
 
+  const faceCx = sp === "cat" ? 82 : 110;
+  const faceCy = sp === "cat" ? 170 : 52;
+  const faceR = sp === "cat" ? 30 : 32;
+
   const faceSvg = photo
     ? `
       <defs>
         <clipPath id="dollFaceClip">
-          <circle cx="110" cy="52" r="32" />
+          <circle cx="${faceCx}" cy="${faceCy}" r="${faceR}" />
         </clipPath>
       </defs>
-      <image href="${photo}" x="78" y="20" width="64" height="64" preserveAspectRatio="xMidYMid slice" clip-path="url(#dollFaceClip)" />
-      <circle cx="110" cy="52" r="32" fill="none" stroke="#d83e40" stroke-width="2" stroke-dasharray="4 3" />
+      <image href="${photo}" x="${faceCx - faceR}" y="${faceCy - faceR}" width="${faceR * 2}" height="${faceR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#dollFaceClip)" />
+      <circle cx="${faceCx}" cy="${faceCy}" r="${faceR}" fill="none" stroke="#d83e40" stroke-width="2" stroke-dasharray="4 3" />
     `
     : defaultFaceSvg;
 
@@ -1284,11 +1355,12 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
       <svg class="paper-doll-svg" viewBox="0 0 220 266" aria-hidden="true">
         ${extraShadowParts}
         <path d="${dollPath}" transform="translate(6, 5)" fill="#d83e40" />
-        ${extraBodyParts}
+        ${sp === "cat" ? "" : extraBodyParts}
         <path d="${dollPath}" fill="#fdc948" stroke="#d83e40" stroke-width="3.5" stroke-linejoin="round" />
+        ${sp === "cat" ? extraBodyParts : ""}
         ${faceSvg}
       </svg>
-      <div class="paper-doll-vertical-text">
+      <div class="paper-doll-vertical-text ${sp === "cat" ? "cat-layout" : ""}">
         <div class="paper-doll-vcol name-col" id="vh-name-col">${escapeHtml(name)}</div>
         <div class="paper-doll-vcol" id="vh-bday-col">${escapeHtml(birthdayText)}</div>
         <div class="paper-doll-vcol" id="vh-nick-col">${escapeHtml(nicknameText)}</div>
@@ -1297,30 +1369,309 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
   `;
 }
 
-function fileToFaceDataUrl(file, size = 240) {
+function openQuickPersonPickerModal(ordered, activePersonId, activeIdx, currentSubPage) {
+  let query = "";
+
+  function drawList() {
+    const q = query.trim().toLowerCase();
+    const list = ordered.filter(({ person }) => {
+      if (!q) return true;
+      return (
+        person.name.toLowerCase().includes(q) ||
+        (person.nickname || "").toLowerCase().includes(q) ||
+        (person.relationship || "").toLowerCase().includes(q)
+      );
+    });
+
+    const listEl = document.getElementById("qp-list");
+    if (!listEl) return;
+    listEl.innerHTML =
+      list.length === 0
+        ? `<div class="muted-text" style="text-align:center;padding:24px 8px;font-size:13px">搵唔到符合嘅人物</div>`
+        : list
+            .map(({ person: p, stats: s }) => {
+              const isActive = p.id === activePersonId;
+              const thumb = p.facePhoto
+                ? `<img src="${p.facePhoto}" alt="${escapeHtml(p.name)}" />`
+                : avatarIconHtml(p.avatarEmoji, 22);
+              return `
+                <button type="button" class="quick-picker-row ${isActive ? "active" : ""}" data-qp-id="${p.id}">
+                  <span class="avatar-circle" style="width:38px;height:38px;background:${s.tier.color}22">${thumb}</span>
+                  <span style="flex:1;min-width:0;text-align:left">
+                    <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <strong style="font-size:14px">${escapeHtml(p.name)}</strong>
+                      ${p.nickname ? `<span class="aka-tag">aka ${escapeHtml(p.nickname)}</span>` : ""}
+                    </span>
+                    <span style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+                      ${tierBadgeHtml(s.tier)}
+                      <span class="counts-text">${escapeHtml(p.relationship)}</span>
+                    </span>
+                  </span>
+                  <strong class="${scoreColorClass(s.score)}" style="font-size:15px">${formatSigned(s.score)}</strong>
+                  <span style="width:18px;display:inline-flex;justify-content:center;color:var(--accent)">${isActive ? iconHtml("check", 16) : ""}</span>
+                </button>
+              `;
+            })
+            .join("");
+
+    listEl.querySelectorAll("[data-qp-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const targetId = btn.dataset.qpId;
+        const targetIdx = ordered.findIndex((x) => x.person.id === targetId);
+        closeModal();
+        if (targetIdx === -1) return;
+        if (targetId !== activePersonId) {
+          flipLedgerTo(targetId, 0, targetIdx > activeIdx ? "forward" : "backward", true);
+        } else if (currentSubPage > 0) {
+          flipLedgerTo(activePersonId, 0, "backward", false);
+        }
+      };
+    });
+  }
+
+  openModal(
+    `
+    <div class="sheet-header">
+      <button class="text-btn" id="qp-close">關閉</button>
+      <div class="sheet-title">快速揀人（共 ${ordered.length} 位）</div>
+      <div style="width:44px"></div>
+    </div>
+    ${
+      ordered.length > 5
+        ? `<div class="search-box">
+            <span class="inline-icon-wrap" style="color:var(--text-tertiary)">${iconHtml("search", 16)}</span>
+            <input id="qp-search" type="search" placeholder="搜尋人名、暱稱或關係" value="" />
+          </div>`
+        : ""
+    }
+    <div class="quick-picker-list" id="qp-list"></div>
+  `,
+    () => {
+      document.getElementById("qp-close").onclick = closeModal;
+      const searchEl = document.getElementById("qp-search");
+      if (searchEl) {
+        searchEl.oninput = (e) => {
+          query = e.target.value;
+          drawList();
+        };
+      }
+      drawList();
+    }
+  );
+}
+
+function openPhotoCropper(file, outSize = 240) {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith("image/")) {
+    if (!file || !file.type.startsWith("image/")) {
       reject(new Error("請揀一張相片檔案。"));
       return;
     }
+
     const url = URL.createObjectURL(file);
     const img = new Image();
+
     img.onload = () => {
-      const side = Math.min(img.naturalWidth, img.naturalHeight);
-      const sx = (img.naturalWidth - side) / 2;
-      const sy = (img.naturalHeight - side) / 2;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
+      const stageSize = 240;
+      const stateCrop = { zoom: 1, offsetX: 0, offsetY: 0 };
+
+      cropModalSheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <button type="button" class="text-btn" id="crop-cancel">取消</button>
+          <div class="sheet-title">調整相片大小與位置</div>
+          <button type="button" class="text-btn bold" id="crop-apply">套用</button>
+        </div>
+        <div class="crop-stage" id="crop-stage">
+          <canvas id="crop-preview-canvas" width="${stageSize}" height="${stageSize}"></canvas>
+        </div>
+        <div class="muted-text" style="font-size:12px;text-align:center">
+          拖曳移動相片位置，雙指縮放或拉動滑桿調整大小
+        </div>
+        <div class="crop-zoom-row">
+          <button type="button" class="stepper-btn" id="crop-zoom-out" aria-label="縮小">－</button>
+          <input type="range" id="crop-zoom-range" min="1" max="3" step="0.02" value="1" />
+          <button type="button" class="stepper-btn" id="crop-zoom-in" aria-label="放大">＋</button>
+          <span id="crop-zoom-label" style="font-size:12px;font-weight:700;min-width:42px;text-align:right">100%</span>
+          <button type="button" class="chip" id="crop-reset-btn">重設</button>
+        </div>
+      `;
+
+      cropModalBackdrop.classList.remove("hidden");
+      cropModalBackdrop.setAttribute("aria-hidden", "false");
+
+      const canvas = document.getElementById("crop-preview-canvas");
       const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", 0.82));
+      const rangeEl = document.getElementById("crop-zoom-range");
+      const zoomLabelEl = document.getElementById("crop-zoom-label");
+      let settled = false;
+
+      const drawPreview = () => {
+        const rect = computePhotoCropRect(
+          img.naturalWidth,
+          img.naturalHeight,
+          stageSize,
+          stateCrop.zoom,
+          stateCrop.offsetX,
+          stateCrop.offsetY
+        );
+        stateCrop.zoom = rect.zoom;
+        stateCrop.offsetX = rect.offsetX;
+        stateCrop.offsetY = rect.offsetY;
+
+        ctx.clearRect(0, 0, stageSize, stageSize);
+        ctx.drawImage(img, rect.drawX, rect.drawY, rect.drawW, rect.drawH);
+
+        ctx.save();
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.beginPath();
+        ctx.rect(0, 0, stageSize, stageSize);
+        ctx.arc(stageSize / 2, stageSize / 2, stageSize / 2 - 6, 0, Math.PI * 2, true);
+        ctx.fill("evenodd");
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(stageSize / 2, stageSize / 2, stageSize / 2 - 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        rangeEl.value = String(stateCrop.zoom.toFixed(2));
+        zoomLabelEl.textContent = `${Math.round(stateCrop.zoom * 100)}%`;
+      };
+
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1;
+
+      const onMouseMove = (e) => {
+        if (!dragging) return;
+        stateCrop.offsetX += e.clientX - lastX;
+        stateCrop.offsetY += e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        drawPreview();
+      };
+
+      const onMouseUp = () => {
+        dragging = false;
+      };
+
+      const cleanup = (result) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+        URL.revokeObjectURL(url);
+        cropModalBackdrop.classList.add("hidden");
+        cropModalBackdrop.setAttribute("aria-hidden", "true");
+        cropModalSheet.innerHTML = "";
+        resolve(result);
+      };
+
+      canvas.addEventListener("mousedown", (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+
+      canvas.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches.length === 1) {
+            dragging = true;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+          } else if (e.touches.length === 2) {
+            dragging = false;
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            pinchStartDist = Math.hypot(dx, dy);
+            pinchStartZoom = stateCrop.zoom;
+          }
+        },
+        { passive: true }
+      );
+
+      canvas.addEventListener(
+        "touchmove",
+        (e) => {
+          e.preventDefault();
+          if (e.touches.length === 1 && dragging) {
+            stateCrop.offsetX += e.touches[0].clientX - lastX;
+            stateCrop.offsetY += e.touches[0].clientY - lastY;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+            drawPreview();
+          } else if (e.touches.length === 2 && pinchStartDist > 0) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            stateCrop.zoom = pinchStartZoom * (dist / pinchStartDist);
+            drawPreview();
+          }
+        },
+        { passive: false }
+      );
+
+      canvas.addEventListener("touchend", () => {
+        dragging = false;
+        pinchStartDist = 0;
+      });
+
+      rangeEl.oninput = (e) => {
+        stateCrop.zoom = Number(e.target.value);
+        drawPreview();
+      };
+      document.getElementById("crop-zoom-out").onclick = () => {
+        stateCrop.zoom -= 0.15;
+        drawPreview();
+      };
+      document.getElementById("crop-zoom-in").onclick = () => {
+        stateCrop.zoom += 0.15;
+        drawPreview();
+      };
+      document.getElementById("crop-reset-btn").onclick = () => {
+        stateCrop.zoom = 1;
+        stateCrop.offsetX = 0;
+        stateCrop.offsetY = 0;
+        drawPreview();
+      };
+
+      document.getElementById("crop-cancel").onclick = () => cleanup(null);
+      cropModalBackdrop.onclick = (e) => {
+        if (e.target === cropModalBackdrop) cleanup(null);
+      };
+
+      document.getElementById("crop-apply").onclick = () => {
+        const outCanvas = document.createElement("canvas");
+        outCanvas.width = outSize;
+        outCanvas.height = outSize;
+        const outCtx = outCanvas.getContext("2d");
+        const ratio = outSize / stageSize;
+        const rect = computePhotoCropRect(
+          img.naturalWidth,
+          img.naturalHeight,
+          outSize,
+          stateCrop.zoom,
+          stateCrop.offsetX * ratio,
+          stateCrop.offsetY * ratio
+        );
+        outCtx.drawImage(img, rect.drawX, rect.drawY, rect.drawW, rect.drawH);
+        cleanup(outCanvas.toDataURL("image/jpeg", 0.84));
+      };
+
+      drawPreview();
     };
+
     img.onerror = () => {
       URL.revokeObjectURL(url);
       reject(new Error("呢張相讀取唔到（HEIC 格式可先轉做 JPG 再試）。"));
     };
+
     img.src = url;
   });
 }
@@ -1335,8 +1686,17 @@ function renderVillainHitting() {
 
   const targetName = active ? active.person.name : (ui.villainCustomName.trim() || "無名小人");
   const targetSpecies = active ? active.stats.species : ui.villainCustomSpecies;
+  const isCat = targetSpecies === "cat";
   const speciesInfo = SPECIES[targetSpecies] || SPECIES.human;
-  const currentTool = VILLAIN_TOOLS[state.settings.villainTool] || VILLAIN_TOOLS.slipper;
+  const toolMap = isCat ? CAT_TOOLS : VILLAIN_TOOLS;
+  const currentTool = isCat
+    ? (CAT_TOOLS[state.settings.catTool] || CAT_TOOLS.petHand)
+    : (VILLAIN_TOOLS[state.settings.villainTool] || VILLAIN_TOOLS.slipper);
+  if (isCat && ui.villainChant.includes("打")) {
+    ui.villainChant = "揀好小貓位置或者用貓玩具，溫柔摸下小貓陪佢玩！";
+  } else if (!isCat && (ui.villainChant.includes("溫柔摸下小貓") || ui.villainChant.includes("黃紙貓"))) {
+    ui.villainChant = "揀好對象，撳落去或者用工具大力打落黃紙公仔！";
+  }
   const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
   const birthdayDisplay = active
     ? (active.person.birthday || "吉時生辰")
@@ -1346,11 +1706,13 @@ function renderVillainHitting() {
     : `${speciesInfo.title}替身`;
   const targetSubHtml = active
     ? `<span class="inline-icon-wrap">${iconHtml(speciesInfo.icon, 13)} <span>${escapeHtml(speciesInfo.title)}</span></span>${active.person.nickname ? ` · aka ${escapeHtml(active.person.nickname)}` : ""}${active.person.birthday ? ` · <span class="inline-icon-wrap">${iconHtml("cake", 13)} <span>${escapeHtml(active.person.birthday)}</span></span>` : ""}`
-    : `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位用${escapeHtml(currentTool.title)}打落去！`;
+    : (isCat
+      ? `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位，${escapeHtml(currentTool.actionLabel)}`
+      : `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位用${escapeHtml(currentTool.title)}打落去！`);
 
   mainEl.innerHTML = `
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
-      <div class="field-label">打小人對象</div>
+      <div class="field-label">${isCat ? "摸貓互動對象" : "打小人對象"}</div>
       ${
         sorted.length > 0
           ? `<select class="select" id="vh-target-select">
@@ -1361,7 +1723,7 @@ function renderVillainHitting() {
                 )
                 .join("")}
             </select>`
-          : `<input class="input" id="vh-custom-name" placeholder="輸入想打嘅對象稱呼" value="${escapeHtml(ui.villainCustomName)}" />
+          : `<input class="input" id="vh-custom-name" placeholder="${isCat ? "輸入貓咪稱呼" : "輸入想打嘅對象稱呼"}" value="${escapeHtml(ui.villainCustomName)}" />
              <input class="input" id="vh-custom-bday" placeholder="對方生日（選填，例如 1995年8月15日）" value="${escapeHtml(ui.villainCustomBirthday)}" />
              <div class="tool-selector-row">
                ${Object.values(SPECIES)
@@ -1378,14 +1740,14 @@ function renderVillainHitting() {
       <span id="vh-chant-text">${escapeHtml(ui.villainChant)}</span>
     </div>
 
-    <div id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}" role="button" tabindex="0">
-      <div id="vh-slipper" class="slipper-striker">${toolSvgHtml(currentTool.id)}</div>
+    <div id="vh-paper" class="villain-paper ${isCat ? "cat-mode" : ""} ${ui.villainIsBurning ? "burning" : ""}" role="button" tabindex="0">
+      <div id="vh-slipper" class="slipper-striker ${isCat ? "cat-pet" : ""}">${toolSvgHtml(currentTool.id)}</div>
       <div id="vh-slap-ring" class="slap-ring" style="display:none"></div>
       <div id="vh-burst" class="impact-burst" style="display:none"><span class="inline-icon-wrap">${iconHtml(currentTool.burstIcon, 16)} <span>${currentTool.burstText}</span></span></div>
-      <div class="villain-paper-label">${ui.villainIsBurning ? `<span class="inline-icon-wrap">${iconHtml("flame", 14)} <span>化寶送走中</span> ${iconHtml("flame", 14)}</span>` : speciesInfo.paperLabel}</div>
+      <div class="villain-paper-label">${ui.villainIsBurning ? `<span class="inline-icon-wrap">${iconHtml(isCat ? "sparkle" : "flame", 14)} <span>${isCat ? "送出罐罐獎勵中" : "化寶送走中"}</span> ${iconHtml(isCat ? "sparkle" : "flame", 14)}</span>` : speciesInfo.paperLabel}</div>
       ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto, targetSpecies)}
       <div style="font-size:12px;font-weight:700;opacity:0.85;display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap">${targetSubHtml}</div>
-      <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
+      <div class="villain-hit-pill" id="vh-session-pill">${isCat ? `本次已摸 ${ui.villainSessionHits} 下` : `本次已打 ${ui.villainSessionHits} 下`}</div>
     </div>
 
     <div class="photo-action-row">
@@ -1397,9 +1759,9 @@ function renderVillainHitting() {
     </div>
 
     <div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">
-      <div class="field-label">打小人武器工具</div>
+      <div class="field-label">${isCat ? "摸貓與逗貓玩具" : "打小人武器工具"}</div>
       <div class="tool-selector-row">
-        ${Object.values(VILLAIN_TOOLS)
+        ${Object.values(toolMap)
           .map(
             (tl) => `<button type="button" class="tool-chip ${currentTool.id === tl.id ? "active" : ""}" data-tool="${tl.id}">${iconHtml(tl.icon, 14)} ${tl.title}</button>`
           )
@@ -1408,18 +1770,20 @@ function renderVillainHitting() {
     </div>
 
     <div class="action-pair">
-      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>${iconHtml(currentTool.icon, 16)} ${currentTool.actionLabel}</button>
-      <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>${iconHtml("flame", 16)} 化寶送走</button>
+      <button type="button" class="big-action-btn ${isCat ? "good" : "bad"}" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>${iconHtml(currentTool.icon, 16)} ${currentTool.actionLabel}</button>
+      <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>${iconHtml(isCat ? "sparkle" : "flame", 16)} ${isCat ? "送罐罐獎勵" : "化寶送走"}</button>
     </div>
 
     ${
       active
         ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
-            <span class="muted-text inline-icon-wrap" style="font-size:14px">${iconHtml("flame", 15)} <span>累計已打「${escapeHtml(active.person.name)}」</span></span>
+            <span class="muted-text inline-icon-wrap" style="font-size:14px">${iconHtml(isCat ? "good" : "flame", 15)} <span>${isCat ? `累計已摸「${escapeHtml(active.person.name)}」` : `累計已打「${escapeHtml(active.person.name)}」`}</span></span>
             <strong id="vh-total-count" style="font-size:16px">${active.person.villainHitCount || 0} 下</strong>
           </div>`
         : ""
     }
+
+    ${isCat ? `<div class="cat-training-note">備註：請勿打小貓，支持正向訓練。</div>` : ""}
   `;
 
   const sel = document.getElementById("vh-target-select");
@@ -1427,7 +1791,11 @@ function renderVillainHitting() {
     sel.onchange = (e) => {
       ui.villainTargetId = e.target.value;
       ui.villainSessionHits = 0;
-      ui.villainChant = "換好小人紙啦，撳落去就可以開打！";
+      const nextEntry = sorted.find((x) => x.person.id === ui.villainTargetId);
+      const nextIsCat = nextEntry?.stats?.species === "cat";
+      ui.villainChant = nextIsCat
+        ? "換好黃紙貓啦，撳落去溫柔摸下陪佢玩！"
+        : "換好小人紙啦，撳落去就可以開打！";
       renderVillainHitting();
     };
   }
@@ -1459,7 +1827,11 @@ function renderVillainHitting() {
 
   document.querySelectorAll("[data-tool]").forEach((btn) => {
     btn.onclick = () => {
-      state.settings.villainTool = btn.dataset.tool;
+      if (isCat) {
+        state.settings.catTool = btn.dataset.tool;
+      } else {
+        state.settings.villainTool = btn.dataset.tool;
+      }
       saveState();
       renderVillainHitting();
     };
@@ -1467,9 +1839,11 @@ function renderVillainHitting() {
 
   document.getElementById("vh-photo-input").onchange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     try {
-      const dataUrl = await fileToFaceDataUrl(file);
+      const dataUrl = await openPhotoCropper(file);
+      if (!dataUrl) return;
       if (active) {
         active.person.facePhoto = dataUrl;
         saveState();
@@ -1477,7 +1851,7 @@ function renderVillainHitting() {
         ui.villainCustomPhoto = dataUrl;
       }
       renderVillainHitting();
-      showToast("已將相片貼上黃紙人個面");
+      showToast(isCat ? "已將相片貼上黃紙貓個面" : "已將相片貼上黃紙人個面");
     } catch (err) {
       alert(err?.message || "讀取相片失敗，請試另一張。");
     }
@@ -1554,9 +1928,11 @@ function renderVillainHitting() {
       tapY = paperRect.height * 0.45;
     }
 
-    ui.villainChant = zoneChant(relX, relY, ui.villainSessionHits - 1);
+    ui.villainChant = zoneChant(relX, relY, ui.villainSessionHits - 1, targetSpecies);
     if (chantEl) chantEl.textContent = ui.villainChant;
-    if (sessionPillEl) sessionPillEl.textContent = `本次已打 ${ui.villainSessionHits} 下`;
+    if (sessionPillEl) {
+      sessionPillEl.textContent = isCat ? `本次已摸 ${ui.villainSessionHits} 下` : `本次已打 ${ui.villainSessionHits} 下`;
+    }
     if (burnBtnEl) burnBtnEl.disabled = false;
 
     // Position slipper so its front toe (x=14, y=27) lands directly on (tapX, tapY)
@@ -1610,16 +1986,16 @@ function renderVillainHitting() {
       `
       <div class="sheet-header">
         <button class="text-btn" id="vb-cancel">取消</button>
-        <div class="sheet-title">化寶送走小人</div>
+        <div class="sheet-title">${isCat ? "送罐罐獎勵小貓" : "化寶送走小人"}</div>
         <div style="width:44px"></div>
       </div>
       <div class="card" style="font-size:14px;line-height:1.55">
-        打咗 <strong>${ui.villainSessionHits} 下</strong>，消咗氣未？揀一個方式完成儀式：
+        ${isCat ? `溫柔摸咗同陪玩咗 <strong>${ui.villainSessionHits} 下</strong>，揀一個正向互動方式完成：` : `打咗 <strong>${ui.villainSessionHits} 下</strong>，消咗氣未？揀一個方式完成儀式：`}
       </div>
-      <button class="btn primary" id="vb-only">${iconHtml("flame", 16)} 純粹減壓（保持原分數）</button>
+      <button class="btn primary" id="vb-only">${iconHtml(isCat ? "sparkle" : "flame", 16)} ${isCat ? "純粹陪玩減壓（保持原分數）" : "純粹減壓（保持原分數）"}</button>
       ${
         active
-          ? `<button class="btn secondary" id="vb-forgive">${iconHtml("good", 16)} 消氣大方啲（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）</button>`
+          ? `<button class="btn secondary" id="vb-forgive">${iconHtml("good", 16)} ${isCat ? `獎勵小貓乖乖（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）` : `消氣大方啲（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）`}</button>`
           : ""
       }
     `,
@@ -1638,7 +2014,11 @@ function renderVillainHitting() {
         };
 
         document.getElementById("vb-only").onclick = () => {
-          finishBurn(`已化寶送走「${targetName}」嘅衰運，心情即刻靚返晒！`);
+          finishBurn(
+            isCat
+              ? `已送出罐罐畀「${targetName}」，小貓滿足咁呼嚕呼嚕！`
+              : `已化寶送走「${targetName}」嘅衰運，心情即刻靚返晒！`
+          );
         };
 
         const forgiveBtn = document.getElementById("vb-forgive");
@@ -1649,12 +2029,16 @@ function renderVillainHitting() {
               personId: active.person.id,
               kind: "good",
               level: "low",
-              title: "打完小人消消氣，寬恕一次",
-              note: `打咗 ${ui.villainSessionHits} 下之後決定大方少少`,
+              title: isCat ? "摸貓陪玩正向鼓勵一次" : "打完小人消消氣，寬恕一次",
+              note: isCat ? `溫柔摸咗 ${ui.villainSessionHits} 下，用罐罐獎勵好表現` : `打咗 ${ui.villainSessionHits} 下之後決定大方少少`,
               date: new Date().toISOString()
             });
             saveState();
-            finishBurn(`已送走小人並幫「${active.person.name}」加返 ${state.settings.lowWeight} 分，大人有大量！`);
+            finishBurn(
+              isCat
+                ? `已送出罐罐並幫「${active.person.name}」加返 ${state.settings.lowWeight} 分，正向訓練大成功！`
+                : `已送走小人並幫「${active.person.name}」加返 ${state.settings.lowWeight} 分，大人有大量！`
+            );
           };
         }
       }
@@ -2171,9 +2555,12 @@ function openPersonModal(editingPerson) {
 
         document.getElementById("pm-face-photo").onchange = async (e) => {
           const file = e.target.files?.[0];
+          e.target.value = "";
           if (!file) return;
           try {
-            draft.facePhoto = await fileToFaceDataUrl(file);
+            const dataUrl = await openPhotoCropper(file);
+            if (!dataUrl) return;
+            draft.facePhoto = dataUrl;
             draw();
           } catch (err) {
             alert(err?.message || "讀取相片失敗，請試另一張。");

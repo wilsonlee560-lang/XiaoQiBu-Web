@@ -89,6 +89,8 @@ export const ICONS = Object.freeze({
     '<path d="M4 7h16"/><path d="M9 4h6"/><path d="M6.5 7l1 13h9l1-13" fill="currentColor" fill-opacity="0.10"/><path d="M10 11v5M14 11v5"/>',
   check:
     '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  "chevron-up-down":
+    '<path d="M8 9l4-4 4 4"/><path d="M8 15l4 4 4-4"/>',
   crown:
     '<path d="M3.5 18.5h17l-1.5-10-4.5 4-2.5-6-2.5 6-4.5-4-1.5 10z" fill="currentColor" fill-opacity="0.14"/>',
   "thumb-up":
@@ -115,6 +117,18 @@ export const ICONS = Object.freeze({
     '<path d="M4 20l7-7"/><path d="M11 13c2.5-4.5 6.5-7 9-8.5-1 3.5-3 7.5-7.5 9.5" fill="currentColor" fill-opacity="0.14"/><path d="M13 10l5-3M14 13l4-1"/>',
   pan:
     '<circle cx="14" cy="10" r="6" fill="currentColor" fill-opacity="0.12"/><path d="M9.7 14.3L4 20"/>',
+
+  // Cat petting & toys
+  "cat-hand":
+    '<path d="M4.5 14.5c2.2-3 4.8-4.5 7.5-4.5h5a1.5 1.5 0 0 1 0 3h-3.5l5.5.8a1.4 1.4 0 0 1 0 2.8l-5.5.4H9.5c-1.8 0-3.4-.9-5-2.5z" fill="currentColor" fill-opacity="0.12"/><path d="M8.5 6.5c1-1.2 2.2-1.2 3.2 0M14 5.8c.8-1 1.8-1 2.6 0"/>',
+  "cat-wand":
+    '<path d="M4 20L15 9"/><path d="M15 9c2.5-1.5 4.2.5 3.5 3-.6 2.2-2.2 3.5-1.5 5.5" /><path d="M17 17.5l-1.8 2.8 3.2-.5 1.1 2.2.8-3.2z" fill="currentColor" fill-opacity="0.14"/>',
+  "cat-laser":
+    '<path d="M4 17l7-7 3 3-7 7H4v-3z" fill="currentColor" fill-opacity="0.14"/><path d="M13.5 10.5l4-4" stroke-dasharray="2 2"/><circle cx="19.5" cy="4.5" r="1.6" fill="currentColor"/>',
+  "cat-yarn":
+    '<circle cx="11" cy="12.5" r="6.5" fill="currentColor" fill-opacity="0.12"/><path d="M6.2 9.5c3.5-.8 7 1.2 9.6 4.6M7.5 16c2.5-2.5 5.2-5 8-6.5"/><path d="M16.5 16.5c2.5 1.5 4-.5 4.5-2.5"/>',
+  "cat-fish":
+    '<path d="M4.5 12c2.8-4 7.2-5.5 11.5-2.5l3.5-2.5v10L16 14.5C11.7 17.5 7.3 16 4.5 12z" fill="currentColor" fill-opacity="0.14"/><circle cx="9.2" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><path d="M12.5 9.8v4.4"/>',
 
   // Impact bursts
   "impact-burst":
