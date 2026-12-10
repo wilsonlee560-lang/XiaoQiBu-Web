@@ -1,8 +1,9 @@
-const CACHE_NAME = "xiaoqibu-pwa-v11";
+const CACHE_NAME = "xiaoqibu-pwa-v12";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./icons.js",
   "./core.js",
   "./app.js",
   "./manifest.webmanifest",

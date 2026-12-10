@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
+  CALL_ACTIONS,
+  DEED_KINDS,
   DEED_LOG_PAGE_SIZE,
   DEFAULT_SETTINGS,
+  RANK_TIERS,
   SPECIES,
   UI_THEMES,
   VILLAIN_CHANTS,
@@ -22,6 +26,14 @@ import {
   sanitizeSettings,
   zoneChant
 } from "../core.js";
+import {
+  AVATAR_ICON_CHOICES,
+  ICONS,
+  LEGACY_EMOJI_TO_AVATAR_ID,
+  avatarIconHtml,
+  iconHtml,
+  normalizeAvatarIconId
+} from "../icons.js";
 
 test("3 low-level good deeds exactly offset 1 medium-level bad deed", () => {
   const medBad = pointsFor("bad", "medium", DEFAULT_SETTINGS);
@@ -219,4 +231,58 @@ test("resolveAdjacentLedgerTarget flows across person sub-pages and adjacent peo
     resetFilter: false
   });
   assert.equal(resolveAdjacentLedgerTarget(entries, 1, 1, "next", 2), null);
+});
+
+test("all referenced icons exist in icons.js and render minimalist SVG markup", () => {
+  const { people } = createSampleData();
+  const referenced = [
+    ...Object.values(SPECIES).map((s) => s.icon),
+    ...Object.values(SPECIES).map((s) => s.defaultEmoji),
+    ...Object.values(VILLAIN_TOOLS).map((t) => t.icon),
+    ...Object.values(VILLAIN_TOOLS).map((t) => t.burstIcon),
+    ...Object.values(CALL_ACTIONS).map((c) => c.icon),
+    ...Object.values(DEED_KINDS).map((d) => d.icon),
+    ...RANK_TIERS.map((r) => r.icon),
+    ...AVATAR_ICON_CHOICES.map((a) => a.id),
+    ...people.map((p) => p.avatarEmoji)
+  ];
+
+  for (const id of referenced) {
+    assert.ok(Object.hasOwn(ICONS, id), `Missing icon "${id}" in ICONS`);
+    const html = iconHtml(id, 18);
+    assert.match(html, /^<svg\b[^>]*viewBox="0 0 24 24"[^>]*>.*<\/svg>$/);
+  }
+});
+
+test("normalizeAvatarIconId migrates legacy emojis and falls back to avatar-smile", () => {
+  for (const [legacyEmoji, expectedId] of Object.entries(LEGACY_EMOJI_TO_AVATAR_ID)) {
+    assert.equal(normalizeAvatarIconId(legacyEmoji), expectedId);
+    assert.match(avatarIconHtml(legacyEmoji, 24), /^<svg\b/);
+  }
+  assert.equal(normalizeAvatarIconId("\u{1F642}"), "avatar-smile");
+  assert.equal(normalizeAvatarIconId("\u{1F60E}"), "avatar-cool");
+  assert.equal(normalizeAvatarIconId("\u{1F970}"), "avatar-heart");
+  assert.equal(normalizeAvatarIconId("\u{1F624}"), "avatar-angry");
+  assert.equal(normalizeAvatarIconId("\u{1F47D}"), "avatar-alien");
+  assert.equal(normalizeAvatarIconId("avatar-fox"), "avatar-fox");
+  assert.equal(normalizeAvatarIconId("unknown-icon"), "avatar-smile");
+  assert.equal(normalizeAvatarIconId(""), "avatar-smile");
+});
+
+test("zero emoji pictographs remain in XiaoQiBu-Web source files", () => {
+  const emojiRe = /(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|[0-9#*]\uFE0F?\u20E3|[\u2600-\u27BF]\uFE0F?)/gu;
+  const webFiles = [
+    new URL("../core.js", import.meta.url),
+    new URL("../icons.js", import.meta.url),
+    new URL("../app.js", import.meta.url),
+    new URL("../index.html", import.meta.url),
+    new URL("../styles.css", import.meta.url),
+    new URL("../sw.js", import.meta.url)
+  ];
+
+  for (const fileUrl of webFiles) {
+    const content = fs.readFileSync(fileUrl, "utf8");
+    const matches = content.match(emojiRe) || [];
+    assert.deepEqual(matches, [], `Found unexpected emoji in ${fileUrl.pathname}: ${matches.join(", ")}`);
+  }
 });

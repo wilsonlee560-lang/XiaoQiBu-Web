@@ -4,18 +4,18 @@ export const UI_THEMES = Object.freeze({
 });
 
 export const SPECIES = Object.freeze({
-  human: { id: "human", title: "人類", icon: "🧑", paperLabel: "黃 紙 小 人", defaultEmoji: "🙂" },
-  alien: { id: "alien", title: "外星人", icon: "👽", paperLabel: "黃 紙 外 星 人", defaultEmoji: "👽" },
-  cat: { id: "cat", title: "貓", icon: "🐱", paperLabel: "黃 紙 貓", defaultEmoji: "🐱" },
-  dog: { id: "dog", title: "狗", icon: "🐶", paperLabel: "黃 紙 狗", defaultEmoji: "🐶" }
+  human: { id: "human", title: "人類", icon: "species-human", paperLabel: "黃 紙 小 人", defaultEmoji: "avatar-smile" },
+  alien: { id: "alien", title: "外星人", icon: "species-alien", paperLabel: "黃 紙 外 星 人", defaultEmoji: "avatar-alien" },
+  cat: { id: "cat", title: "貓", icon: "species-cat", paperLabel: "黃 紙 貓", defaultEmoji: "avatar-cat" },
+  dog: { id: "dog", title: "狗", icon: "species-dog", paperLabel: "黃 紙 狗", defaultEmoji: "avatar-dog" }
 });
 
 export const VILLAIN_TOOLS = Object.freeze({
-  slipper: { id: "slipper", title: "紅黑人字拖", icon: "🩴", actionLabel: "用紅黑人字拖大力打！", burstText: "💥 啪！" },
-  hammer: { id: "hammer", title: "大錘仔", icon: "🔨", actionLabel: "用大錘仔大力扑！", burstText: "💥 咚！" },
-  machete: { id: "machete", title: "開山刀", icon: "🔪", actionLabel: "用開山刀劈落去！", burstText: "⚡ 斬！" },
-  duster: { id: "duster", title: "雞毛掃", icon: "🪶", actionLabel: "用雞毛掃大力抽！", burstText: "💨 唰！" },
-  pan: { id: "pan", title: "平底鑊", icon: "🍳", actionLabel: "用平底鑊大力拍！", burstText: "🔔 噹！" }
+  slipper: { id: "slipper", title: "紅黑人字拖", icon: "slipper", actionLabel: "用紅黑人字拖大力打！", burstIcon: "impact-burst", burstText: "啪！" },
+  hammer: { id: "hammer", title: "大錘仔", icon: "hammer", actionLabel: "用大錘仔大力扑！", burstIcon: "impact-burst", burstText: "咚！" },
+  machete: { id: "machete", title: "開山刀", icon: "machete", actionLabel: "用開山刀劈落去！", burstIcon: "impact-zap", burstText: "斬！" },
+  duster: { id: "duster", title: "雞毛掃", icon: "duster", actionLabel: "用雞毛掃大力抽！", burstIcon: "impact-wind", burstText: "唰！" },
+  pan: { id: "pan", title: "平底鑊", icon: "pan", actionLabel: "用平底鑊大力拍！", burstIcon: "impact-bell", burstText: "噹！" }
 });
 
 // Rank order: [6: soulmate, 5: benefactor, 4: kind, 3: neutral, 2: petty, 1: blacklist, 0: archEnemy]
@@ -45,9 +45,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export const CALL_ACTIONS = Object.freeze({
-  none: { id: "none", title: "正常接聽", badge: "正常", icon: "📞", color: "#22a956" },
-  mute: { id: "mute", title: "來電建議靜音", badge: "靜音", icon: "🔇", color: "#f57c00" },
-  block: { id: "block", title: "應封鎖來電", badge: "封鎖", icon: "🚫", color: "#e53935" }
+  none: { id: "none", title: "正常接聽", badge: "正常", icon: "phone", color: "#22a956" },
+  mute: { id: "mute", title: "來電建議靜音", badge: "靜音", icon: "phone-mute", color: "#f57c00" },
+  block: { id: "block", title: "應封鎖來電", badge: "封鎖", icon: "block", color: "#e53935" }
 });
 
 export const VILLAIN_CHANTS = Object.freeze([
@@ -61,8 +61,8 @@ export const VILLAIN_CHANTS = Object.freeze([
 ]);
 
 export const DEED_KINDS = Object.freeze({
-  good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "💚" },
-  bad: { id: "bad", title: "壞事", actionLabel: "扣分（記過）", icon: "💢" }
+  good: { id: "good", title: "好事", actionLabel: "加分（記功）", icon: "good" },
+  bad: { id: "bad", title: "壞事", actionLabel: "扣分（記過）", icon: "bad" }
 });
 
 export const DEED_LEVELS = Object.freeze({
@@ -98,7 +98,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "+20 分或以上",
     min: 20,
     max: null,
-    icon: "👑",
+    icon: "crown",
     color: "#d99e14"
   },
   {
@@ -109,7 +109,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "+10 至 +19 分",
     min: 10,
     max: 19,
-    icon: "✨",
+    icon: "sparkle",
     color: "#12a685"
   },
   {
@@ -120,7 +120,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "+3 至 +9 分",
     min: 3,
     max: 9,
-    icon: "👍",
+    icon: "thumb-up",
     color: "#28ad57"
   },
   {
@@ -131,7 +131,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "-2 至 +2 分",
     min: -2,
     max: 2,
-    icon: "🙂",
+    icon: "neutral",
     color: "#7c7c80"
   },
   {
@@ -142,7 +142,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "-3 至 -9 分",
     min: -9,
     max: -3,
-    icon: "⚠️",
+    icon: "warning",
     color: "#f57c00"
   },
   {
@@ -153,7 +153,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "-10 至 -19 分",
     min: -19,
     max: -10,
-    icon: "🔥",
+    icon: "flame",
     color: "#e6402e"
   },
   {
@@ -164,7 +164,7 @@ export const RANK_TIERS = Object.freeze([
     rangeText: "-20 分或以下",
     min: null,
     max: -20,
-    icon: "🚫",
+    icon: "block",
     color: "#941c38"
   }
 ]);
@@ -455,7 +455,7 @@ export function createSampleData() {
     birthday: "1995年3月18日",
     species: "human",
     relationship: "同事",
-    avatarEmoji: "😎",
+    avatarEmoji: "avatar-cool",
     note: "同組做 Project，功過有時參半",
     createdAt: new Date(now - 14 * day).toISOString()
   };
@@ -466,7 +466,7 @@ export function createSampleData() {
     birthday: "1996年11月4日",
     species: "human",
     relationship: "死黨",
-    avatarEmoji: "🥰",
+    avatarEmoji: "avatar-heart",
     note: "由細玩到大，次次有事都第一時間撐",
     createdAt: new Date(now - 30 * day).toISOString()
   };
@@ -477,7 +477,7 @@ export function createSampleData() {
     birthday: "1988年7月22日",
     species: "human",
     relationship: "鄰居",
-    avatarEmoji: "😤",
+    avatarEmoji: "avatar-angry",
     facePhoto: "./assets/MrChing.jpg",
     note: "成日半夜嘈醒人，記住佢先",
     createdAt: new Date(now - 10 * day).toISOString()
@@ -489,7 +489,7 @@ export function createSampleData() {
     birthday: "3020年9月9日",
     species: "alien",
     relationship: "其他",
-    avatarEmoji: "👽",
+    avatarEmoji: "avatar-alien",
     note: "成日用死光射人盆栽，已經去到宇宙級黑名單",
     createdAt: new Date(now - 8 * day).toISOString()
   };

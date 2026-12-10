@@ -26,9 +26,15 @@ import {
   zoneChant
 } from "./core.js";
 
+import {
+  AVATAR_ICON_CHOICES,
+  avatarIconHtml,
+  iconHtml,
+  normalizeAvatarIconId
+} from "./icons.js";
+
 const STORAGE_KEY = "xiaoqibu_web_state_v1";
 const RELATIONSHIP_PRESETS = ["朋友", "同事", "親戚", "伴侶", "同學", "鄰居", "上司", "其他"];
-const EMOJI_CHOICES = ["🙂", "😎", "🥰", "😇", "🤨", "😒", "😤", "😈", "🤡", "🦊", "🐱", "🐶"];
 
 const state = loadState();
 
@@ -122,7 +128,9 @@ function loadState() {
       const parsed = JSON.parse(String(raw));
       const people = Array.isArray(parsed.people) ? parsed.people : [];
       for (const p of people) {
-        if (p && typeof p.id === "string" && p.id.startsWith("sample-p3") && p.facePhoto === undefined) {
+        if (!p || typeof p !== "object") continue;
+        p.avatarEmoji = normalizeAvatarIconId(p.avatarEmoji);
+        if (typeof p.id === "string" && p.id.startsWith("sample-p3") && p.facePhoto === undefined) {
           p.facePhoto = "./assets/MrChing.jpg";
         }
       }
@@ -187,7 +195,7 @@ function scoreColorClass(score) {
 }
 
 function tierBadgeHtml(tier) {
-  return `<span class="tier-badge" style="color:${tier.color};background:${tier.color}22;border-color:${tier.color}44">${tier.icon} ${escapeHtml(tier.title)}</span>`;
+  return `<span class="tier-badge" style="color:${tier.color};background:${tier.color}22;border-color:${tier.color}44">${iconHtml(tier.icon, 13)}<span>${escapeHtml(tier.title)}</span></span>`;
 }
 
 function levelBadgeHtml(kind, level) {
@@ -201,7 +209,7 @@ function personAvatarHtml(person, size = 24) {
   if (person && person.facePhoto) {
     return `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`;
   }
-  return `<span style="font-size:${size}px;line-height:1">${person?.avatarEmoji || "🙂"}</span>`;
+  return avatarIconHtml(person?.avatarEmoji, size);
 }
 
 function personInlineBadgeHtml(person) {
@@ -209,7 +217,7 @@ function personInlineBadgeHtml(person) {
   if (person.facePhoto) {
     return `<img src="${person.facePhoto}" alt="" style="width:15px;height:15px;border-radius:50%;object-fit:cover;vertical-align:-2px;margin-right:3px" />${escapeHtml(person.name)}`;
   }
-  return `${person.avatarEmoji} ${escapeHtml(person.name)}`;
+  return `<span class="inline-icon-wrap">${avatarIconHtml(person.avatarEmoji, 15)}<span>${escapeHtml(person.name)}</span></span>`;
 }
 
 function render() {
@@ -241,13 +249,13 @@ function renderTopBar() {
     settings: "等級與設定"
   };
 
-  const themeSwitchBtn = `<button class="icon-btn" id="btn-toggle-theme" title="切換介面風格">${state.settings.uiTheme === "notebook" ? "📖 線縫簿" : "📱 現代風"}</button>`;
+  const themeSwitchBtn = `<button class="icon-btn" id="btn-toggle-theme" title="切換介面風格">${state.settings.uiTheme === "notebook" ? `${iconHtml("book", 15)} 線縫簿` : `${iconHtml("phone-modern", 15)} 現代風`}</button>`;
 
   let actions = "";
   if (ui.tab === "ranking") {
     actions = `
       ${themeSwitchBtn}
-      ${state.people.length > 0 ? `<button class="icon-btn" id="btn-quick-event">✏️ 記一筆</button>` : ""}
+      ${state.people.length > 0 ? `<button class="icon-btn" id="btn-quick-event">${iconHtml("edit", 15)} 記一筆</button>` : ""}
       <button class="icon-btn primary" id="btn-add-person">＋ 新增</button>
     `;
   } else if (ui.tab === "book") {
@@ -280,7 +288,7 @@ function renderTopBar() {
       state.settings.uiTheme = nextTheme;
       saveState();
       render();
-      showToast(nextTheme === "notebook" ? "已切換做「線縫小器簿」📖" : "已切換做「現代 iOS 風」📱");
+      showToast(nextTheme === "notebook" ? "已切換做「線縫小器簿」" : "已切換做「現代 iOS 風」");
     };
   }
 
@@ -322,17 +330,17 @@ function renderTopBar() {
 
 function renderTabBar() {
   const tabs = [
-    { id: "ranking", label: "小器排行榜", icon: "🏆" },
-    { id: "book", label: "小器簿", icon: "📒" },
-    { id: "timeline", label: "大事記", icon: "🕒" },
-    { id: "villain", label: "打小人", icon: "🩴" },
-    { id: "settings", label: "設定", icon: "⚙️" }
+    { id: "ranking", label: "小器排行榜", icon: "trophy" },
+    { id: "book", label: "小器簿", icon: "book" },
+    { id: "timeline", label: "大事記", icon: "clock" },
+    { id: "villain", label: "打小人", icon: "slipper" },
+    { id: "settings", label: "設定", icon: "settings" }
   ];
   tabBarEl.innerHTML = tabs
     .map(
       (t) => `
     <button class="tab-btn ${ui.tab === t.id ? "active" : ""}" data-tab="${t.id}">
-      <span class="tab-icon">${t.icon}</span>
+      <span class="tab-icon">${iconHtml(t.icon, 21)}</span>
       <span>${t.label}</span>
     </button>
   `
@@ -370,7 +378,7 @@ function renderPeopleList() {
   if (state.people.length === 0) {
     mainEl.innerHTML = `
       <div class="card empty-state">
-        <div class="empty-emoji">📒</div>
+        <div class="empty-emoji">${iconHtml("book", 40)}</div>
         <div class="empty-title">小器簿暫時空白</div>
         <div class="empty-desc">記低邊個對你好、邊個蝦過你。好事升等、壞事降等，3 個低級好事才抵消 1 個中級壞事！</div>
         <button class="btn primary" id="empty-add-person">新增第一個人物</button>
@@ -448,7 +456,7 @@ function renderPeopleList() {
     </div>
 
     <div class="search-box">
-      <span>🔍</span>
+      <span class="inline-icon-wrap" style="color:var(--text-tertiary)">${iconHtml("search", 16)}</span>
       <input id="search-input" type="search" placeholder="搜尋人名、關係或備註" value="${escapeHtml(ui.search)}" />
     </div>
 
@@ -487,14 +495,14 @@ function renderPeopleList() {
                   <div class="person-name-line">
                     <span class="person-name">${escapeHtml(person.name)}</span>
                     ${person.nickname ? `<span class="aka-tag">aka ${escapeHtml(person.nickname)}</span>` : ""}
-                    <span class="species-pill">${SPECIES[stats.species].icon} ${SPECIES[stats.species].title}</span>
+                    <span class="species-pill">${iconHtml(SPECIES[stats.species].icon, 12)} ${SPECIES[stats.species].title}</span>
                     <span class="rel-pill">${escapeHtml(person.relationship)}</span>
                   </div>
                   <div class="person-meta">
                     ${tierBadgeHtml(stats.tier)}
                     ${
                       (person.phoneNumbers || []).length > 0 && getCallAction(stats.score, state.settings).id !== "none"
-                        ? `<span title="${getCallAction(stats.score, state.settings).title}">${getCallAction(stats.score, state.settings).icon}</span>`
+                        ? `<span class="inline-icon-wrap" style="color:${getCallAction(stats.score, state.settings).color}" title="${getCallAction(stats.score, state.settings).title}">${iconHtml(getCallAction(stats.score, state.settings).icon, 15)}</span>`
                         : ""
                     }
                     <span class="counts-text">功 ${stats.goodCount} · 過 ${stats.badCount}</span>
@@ -571,7 +579,7 @@ function renderLedgerBook() {
   if (ordered.length === 0) {
     mainEl.innerHTML = `
       <div class="card empty-state">
-        <div class="empty-emoji">📒</div>
+        <div class="empty-emoji">${iconHtml("book", 40)}</div>
         <div class="empty-title">小器簿未有任何人頁</div>
         <div class="empty-desc">每人第 1 頁詳細資料，揭下一頁睇恩怨實錄！先新增第一個人物或加入示範資料。</div>
         <button class="btn primary" id="book-add-person">新增第一個人物</button>
@@ -636,11 +644,11 @@ function renderLedgerBook() {
   const orderedTiers = [...RANK_TIERS].sort((a, b) => a.rank - b.rank); // 0..6
   const portraitHtml = person.facePhoto
     ? `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`
-    : `<span style="font-size:38px">${person.avatarEmoji}</span>`;
+    : avatarIconHtml(person.avatarEmoji, 38);
 
   const miniPortraitHtml = person.facePhoto
     ? `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`
-    : `<span>${person.avatarEmoji}</span>`;
+    : avatarIconHtml(person.avatarEmoji, 20);
 
   const pageLabel = pageMeta.isProfilePage
     ? `第 1/${pageMeta.totalPages} 頁 · 詳細資料`
@@ -674,11 +682,11 @@ function renderLedgerBook() {
         <div><span class="ledger-en">HOW MANY DEEDS</span><span class="ledger-zh">功過統計</span></div>
         <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
           <div style="display:flex;justify-content:space-between;font-size:12px">
-            <span class="good-text" style="font-weight:700">💚 好事 (${stats.goodCount})</span>
+            <span class="good-text inline-icon-wrap" style="font-weight:700">${iconHtml("good", 13)} 好事 (${stats.goodCount})</span>
             <span>高${stats.breakdown.good.high} 中${stats.breakdown.good.medium} 低${stats.breakdown.good.low}</span>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:12px">
-            <span class="bad-text" style="font-weight:700">💢 壞事 (${stats.badCount})</span>
+            <span class="bad-text inline-icon-wrap" style="font-weight:700">${iconHtml("bad", 13)} 壞事 (${stats.badCount})</span>
             <span>高${stats.breakdown.bad.high} 中${stats.breakdown.bad.medium} 低${stats.breakdown.bad.low}</span>
           </div>
         </div>
@@ -702,7 +710,7 @@ function renderLedgerBook() {
         </div>
         ${
           advice
-            ? `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(245,124,0,0.12);font-size:11px;line-height:1.35">⚖️ ${escapeHtml(advice)}</div>`
+            ? `<div class="inline-icon-wrap" style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(245,124,0,0.12);font-size:11px;line-height:1.35;align-items:flex-start">${iconHtml("scale", 14)} <span>${escapeHtml(advice)}</span></div>`
             : ""
         }
       </div>
@@ -712,7 +720,7 @@ function renderLedgerBook() {
           <input id="ledger-photo-input" type="file" accept="image/*" style="display:none" />
         </label>
         <label for="ledger-photo-input" class="chip" style="font-size:10px;padding:3px 7px;cursor:pointer">
-          📷 ${person.facePhoto ? "換頭像" : "加相片"}
+          ${iconHtml("camera", 12)} ${person.facePhoto ? "換頭像" : "加相片"}
         </label>
       </div>
     </div>
@@ -728,12 +736,12 @@ function renderLedgerBook() {
         </div>
         <div style="margin-top:5px"><span class="ledger-en">SPECIES · BIRTHDAY · REL</span><span class="ledger-zh">種族 · 生日 · 關係</span></div>
         <div class="ledger-val" style="font-size:12px">
-          ${speciesInfo.icon} ${speciesInfo.title} · ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
+          <span class="inline-icon-wrap">${iconHtml(speciesInfo.icon, 13)} <span>${speciesInfo.title}</span></span> · ${person.birthday ? `<span class="inline-icon-wrap">${iconHtml("cake", 13)} <span>${escapeHtml(person.birthday)}</span></span> · ` : ""}${escapeHtml(person.relationship)}
         </div>
       </div>
       <div class="ledger-cell">
         <div><span class="ledger-en">CALL POLICY</span><span class="ledger-zh">來電管理</span></div>
-        <div class="ledger-val" style="font-size:13px;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
+        <div class="ledger-val inline-icon-wrap" style="font-size:13px;color:${callAction.color}">${iconHtml(callAction.icon, 14)} <span>${escapeHtml(callAction.title)}</span></div>
         <div style="font-size:11px;opacity:0.75;margin-top:2px;word-break:break-all">
           ${phones.length > 0 ? escapeHtml(phones.join("、")) : "未綁定電話"}
         </div>
@@ -756,7 +764,7 @@ function renderLedgerBook() {
           <div><span class="ledger-en">VILLAIN HITS</span><span class="ledger-zh">打小人</span></div>
           <div class="ledger-val" style="font-size:13px">累計 ${person.villainHitCount || 0} 下</div>
         </div>
-        <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">🩴 去打</button>
+        <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">${iconHtml("slipper", 13)} 去打</button>
       </div>
     </div>
 
@@ -768,7 +776,7 @@ function renderLedgerBook() {
 
     <!-- 5. Teaser to Flip to Page 2 Deed Log -->
     <button class="ledger-next-deed-teaser" id="ledger-goto-deeds-btn" type="button">
-      <span>📖 揭下一頁睇 DEED LOG（共 ${stats.events.length} 筆恩怨實錄）</span>
+      <span class="inline-icon-wrap">${iconHtml("book", 15)} <span>揭下一頁睇 DEED LOG（共 ${stats.events.length} 筆恩怨實錄）</span></span>
       <span class="ledger-teaser-arrow">下一頁 ›</span>
     </button>
   `;
@@ -822,7 +830,7 @@ function renderLedgerBook() {
   const bottomDockHtml = `
     <div class="ledger-person-dock" id="ledger-person-dock">
       <div class="ledger-person-dock-head">
-        <span>👤 快速揀人揭過去</span>
+        <span class="inline-icon-wrap">${iconHtml("user", 13)} <span>快速揀人揭過去</span></span>
         <span>第 ${activeIdx + 1}/${ordered.length} 位</span>
       </div>
       <div class="ledger-person-strip" id="ledger-person-strip">
@@ -833,7 +841,7 @@ function renderLedgerBook() {
             const isActive = p.id === person.id;
             const thumb = p.facePhoto
               ? `<img src="${p.facePhoto}" alt="${escapeHtml(p.name)}" />`
-              : `<span>${p.avatarEmoji}</span>`;
+              : avatarIconHtml(p.avatarEmoji, 18);
             return `
               <button
                 type="button"
@@ -908,7 +916,7 @@ function renderLedgerBook() {
         person.facePhoto = await fileToFaceDataUrl(file);
         saveState();
         render();
-        showToast("已更新相片頭像 📷");
+        showToast("已更新相片頭像");
       } catch (err) {
         alert(err?.message || "讀取相片失敗，請試另一張。");
       }
@@ -1022,8 +1030,8 @@ function eventRowHtml(ev, showPerson) {
 
   return `
     <div class="event-row" data-event-id="${ev.id}">
-      <div class="event-icon" style="background:${isGood ? "rgba(34,169,86,0.14)" : "rgba(229,57,53,0.14)"}">
-        ${DEED_KINDS[ev.kind].icon}
+      <div class="event-icon" style="color:${isGood ? "var(--green)" : "var(--red)"};background:${isGood ? "rgba(34,169,86,0.14)" : "rgba(229,57,53,0.14)"}">
+        ${iconHtml(DEED_KINDS[ev.kind].icon, 18)}
       </div>
       <div class="event-body">
         <div class="event-top">
@@ -1054,7 +1062,7 @@ function renderTimeline() {
   if (state.events.length === 0) {
     mainEl.innerHTML = `
       <div class="card empty-state">
-        <div class="empty-emoji">🕒</div>
+        <div class="empty-emoji">${iconHtml("clock", 40)}</div>
         <div class="empty-title">暫時未有任何事件記錄</div>
         <div class="empty-desc">喺「小器簿」新增人物並記下好事或壞事，呢度就會顯示完整時間軸。</div>
       </div>
@@ -1336,9 +1344,9 @@ function renderVillainHitting() {
   const nicknameDisplay = active
     ? (active.person.nickname ? `aka${active.person.nickname}` : `${speciesInfo.title}替身`)
     : `${speciesInfo.title}替身`;
-  const targetSubText = active
-    ? `${speciesInfo.icon} ${speciesInfo.title}${active.person.nickname ? ` · aka ${active.person.nickname}` : ""}${active.person.birthday ? ` · 🎂 ${active.person.birthday}` : ""}`
-    : `撳${speciesInfo.paperLabel.replaceAll(" ", "")}任何部位用${currentTool.title}打落去！`;
+  const targetSubHtml = active
+    ? `<span class="inline-icon-wrap">${iconHtml(speciesInfo.icon, 13)} <span>${escapeHtml(speciesInfo.title)}</span></span>${active.person.nickname ? ` · aka ${escapeHtml(active.person.nickname)}` : ""}${active.person.birthday ? ` · <span class="inline-icon-wrap">${iconHtml("cake", 13)} <span>${escapeHtml(active.person.birthday)}</span></span>` : ""}`
+    : `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位用${escapeHtml(currentTool.title)}打落去！`;
 
   mainEl.innerHTML = `
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -1349,7 +1357,7 @@ function renderVillainHitting() {
               ${sorted
                 .map(
                   ({ person, stats }) =>
-                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>${SPECIES[stats.species].icon} ${escapeHtml(person.name)}${person.nickname ? ` (aka ${escapeHtml(person.nickname)})` : ""}（${stats.tier.title}）</option>`
+                    `<option value="${person.id}" ${active && active.person.id === person.id ? "selected" : ""}>[${SPECIES[stats.species].title}] ${escapeHtml(person.name)}${person.nickname ? ` (aka ${escapeHtml(person.nickname)})` : ""}（${stats.tier.title}）</option>`
                 )
                 .join("")}
             </select>`
@@ -1358,7 +1366,7 @@ function renderVillainHitting() {
              <div class="tool-selector-row">
                ${Object.values(SPECIES)
                  .map(
-                   (sp) => `<button type="button" class="tool-chip ${ui.villainCustomSpecies === sp.id ? "active" : ""}" data-vh-species="${sp.id}">${sp.icon} ${sp.title}</button>`
+                   (sp) => `<button type="button" class="tool-chip ${ui.villainCustomSpecies === sp.id ? "active" : ""}" data-vh-species="${sp.id}">${iconHtml(sp.icon, 14)} ${sp.title}</button>`
                  )
                  .join("")}
              </div>`
@@ -1366,23 +1374,23 @@ function renderVillainHitting() {
     </div>
 
     <div class="chant-banner">
-      <span style="font-size:20px">📣</span>
+      <span class="inline-icon-wrap" style="color:var(--accent);flex-shrink:0">${iconHtml("megaphone", 20)}</span>
       <span id="vh-chant-text">${escapeHtml(ui.villainChant)}</span>
     </div>
 
     <div id="vh-paper" class="villain-paper ${ui.villainIsBurning ? "burning" : ""}" role="button" tabindex="0">
       <div id="vh-slipper" class="slipper-striker">${toolSvgHtml(currentTool.id)}</div>
       <div id="vh-slap-ring" class="slap-ring" style="display:none"></div>
-      <div id="vh-burst" class="impact-burst" style="display:none">${currentTool.burstText}</div>
-      <div class="villain-paper-label">${ui.villainIsBurning ? "🔥 化寶送走中 🔥" : speciesInfo.paperLabel}</div>
+      <div id="vh-burst" class="impact-burst" style="display:none"><span class="inline-icon-wrap">${iconHtml(currentTool.burstIcon, 16)} <span>${currentTool.burstText}</span></span></div>
+      <div class="villain-paper-label">${ui.villainIsBurning ? `<span class="inline-icon-wrap">${iconHtml("flame", 14)} <span>化寶送走中</span> ${iconHtml("flame", 14)}</span>` : speciesInfo.paperLabel}</div>
       ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto, targetSpecies)}
-      <div style="font-size:12px;font-weight:700;opacity:0.85">${escapeHtml(targetSubText)}</div>
+      <div style="font-size:12px;font-weight:700;opacity:0.85;display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap">${targetSubHtml}</div>
       <div class="villain-hit-pill" id="vh-session-pill">本次已打 ${ui.villainSessionHits} 下</div>
     </div>
 
     <div class="photo-action-row">
       <label class="chip" style="cursor:pointer">
-        📷 ${facePhoto ? "換相片" : "加入相片做個面"}
+        ${iconHtml("camera", 14)} ${facePhoto ? "換相片" : "加入相片做個面"}
         <input id="vh-photo-input" type="file" accept="image/*" style="display:none" />
       </label>
       ${facePhoto ? `<button type="button" class="chip" id="vh-photo-remove" style="color:var(--red)">移除相片</button>` : ""}
@@ -1393,21 +1401,21 @@ function renderVillainHitting() {
       <div class="tool-selector-row">
         ${Object.values(VILLAIN_TOOLS)
           .map(
-            (tl) => `<button type="button" class="tool-chip ${currentTool.id === tl.id ? "active" : ""}" data-tool="${tl.id}">${tl.icon} ${tl.title}</button>`
+            (tl) => `<button type="button" class="tool-chip ${currentTool.id === tl.id ? "active" : ""}" data-tool="${tl.id}">${iconHtml(tl.icon, 14)} ${tl.title}</button>`
           )
           .join("")}
       </div>
     </div>
 
     <div class="action-pair">
-      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>${currentTool.icon} ${currentTool.actionLabel}</button>
-      <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>🔥 化寶送走</button>
+      <button type="button" class="big-action-btn bad" id="vh-hit-btn" ${ui.villainIsBurning ? "disabled" : ""}>${iconHtml(currentTool.icon, 16)} ${currentTool.actionLabel}</button>
+      <button type="button" class="big-action-btn" id="vh-burn-btn" style="background:var(--orange)" ${ui.villainSessionHits === 0 || ui.villainIsBurning ? "disabled" : ""}>${iconHtml("flame", 16)} 化寶送走</button>
     </div>
 
     ${
       active
         ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
-            <span class="muted-text" style="font-size:14px">🔥 累計已打「${escapeHtml(active.person.name)}」</span>
+            <span class="muted-text inline-icon-wrap" style="font-size:14px">${iconHtml("flame", 15)} <span>累計已打「${escapeHtml(active.person.name)}」</span></span>
             <strong id="vh-total-count" style="font-size:16px">${active.person.villainHitCount || 0} 下</strong>
           </div>`
         : ""
@@ -1469,7 +1477,7 @@ function renderVillainHitting() {
         ui.villainCustomPhoto = dataUrl;
       }
       renderVillainHitting();
-      showToast("已將相片貼上黃紙人個面 📷");
+      showToast("已將相片貼上黃紙人個面");
     } catch (err) {
       alert(err?.message || "讀取相片失敗，請試另一張。");
     }
@@ -1608,10 +1616,10 @@ function renderVillainHitting() {
       <div class="card" style="font-size:14px;line-height:1.55">
         打咗 <strong>${ui.villainSessionHits} 下</strong>，消咗氣未？揀一個方式完成儀式：
       </div>
-      <button class="btn primary" id="vb-only">🔥 純粹減壓（保持原分數）</button>
+      <button class="btn primary" id="vb-only">${iconHtml("flame", 16)} 純粹減壓（保持原分數）</button>
       ${
         active
-          ? `<button class="btn secondary" id="vb-forgive">💚 消氣大方啲（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）</button>`
+          ? `<button class="btn secondary" id="vb-forgive">${iconHtml("good", 16)} 消氣大方啲（幫「${escapeHtml(active.person.name)}」加 1 個低級好事 +${state.settings.lowWeight} 分）</button>`
           : ""
       }
     `,
@@ -1673,7 +1681,7 @@ function renderTierGuide() {
       <div class="tool-selector-row">
         ${Object.values(SPECIES)
           .map(
-            (sp) => `<button type="button" class="tool-chip ${ui.guideSpecies === sp.id ? "active" : ""}" data-guide-sp="${sp.id}">${sp.icon} ${sp.title}</button>`
+            (sp) => `<button type="button" class="tool-chip ${ui.guideSpecies === sp.id ? "active" : ""}" data-guide-sp="${sp.id}">${iconHtml(sp.icon, 14)} ${sp.title}</button>`
           )
           .join("")}
       </div>
@@ -1695,7 +1703,7 @@ function renderTierGuide() {
           const customTitle = getTierTitle(t, ui.guideSpecies, ui.guideRelationship);
           return `
         <div class="tier-ladder-row">
-          <div class="avatar-circle" style="width:40px;height:40px;font-size:20px;background:${t.color}22">${t.icon}</div>
+          <div class="avatar-circle" style="width:40px;height:40px;color:${t.color};background:${t.color}22">${iconHtml(t.icon, 20)}</div>
           <div style="flex:1">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <strong style="color:${t.color}">${escapeHtml(customTitle)}</strong>
@@ -1737,7 +1745,7 @@ function renderSettings() {
       <div class="segmented" id="theme-seg">
         ${Object.values(UI_THEMES)
           .map(
-            (th) => `<button class="seg-btn ${state.settings.uiTheme === th.id ? "active" : ""}" data-theme="${th.id}">${th.id === "notebook" ? "📖 " : "📱 "}${th.title}</button>`
+            (th) => `<button class="seg-btn ${state.settings.uiTheme === th.id ? "active" : ""}" data-theme="${th.id}">${iconHtml(th.id === "notebook" ? "book" : "phone-modern", 14)} ${th.title}</button>`
           )
           .join("")}
       </div>
@@ -1746,7 +1754,7 @@ function renderSettings() {
 
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="open-tier-guide">
       <div>
-        <div style="font-weight:700">🏆 查看七大等級標準與分數範圍</div>
+        <div class="inline-icon-wrap" style="font-weight:700">${iconHtml("trophy", 16)} <span>查看七大等級標準與分數範圍</span></div>
         <div class="muted-text" style="font-size:12px;margin-top:2px">睇晒由「世仇冤家」到「生死之交」嘅升級線</div>
       </div>
       <span class="muted-text" style="font-size:18px">›</span>
@@ -1755,7 +1763,7 @@ function renderSettings() {
     <div class="section-title">通訊錄與來電門檻</div>
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <span style="font-size:14px;font-weight:600">🔇 靜音提醒門檻</span>
+        <span class="inline-icon-wrap" style="font-size:14px;font-weight:600">${iconHtml("phone-mute", 15)} <span>靜音提醒門檻</span></span>
         <select class="select-pill" id="sel-mute-tier">
           ${badTiers
             .map((t) => `<option value="${t.rank}" ${state.settings.muteTierRank === t.rank ? "selected" : ""}>${t.title}（${t.rangeText}）</option>`)
@@ -1764,7 +1772,7 @@ function renderSettings() {
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <span style="font-size:14px;font-weight:600">🚫 封鎖來電門檻</span>
+        <span class="inline-icon-wrap" style="font-size:14px;font-weight:600">${iconHtml("block", 15)} <span>封鎖來電門檻</span></span>
         <select class="select-pill" id="sel-block-tier">
           ${badTiers
             .map((t) => `<option value="${t.rank}" ${state.settings.blockTierRank === t.rank ? "selected" : ""}>${t.title}（${t.rangeText}）</option>`)
@@ -1772,17 +1780,17 @@ function renderSettings() {
         </select>
       </div>
 
-      <label class="btn secondary" style="text-align:center;display:block">
-        📇 批量匯入 iPhone 聯絡人 (.vcf)
+      <label class="btn secondary" style="text-align:center;display:flex;align-items:center;justify-content:center;gap:6px">
+        ${iconHtml("contact-card", 16)} <span>批量匯入 iPhone 聯絡人 (.vcf)</span>
         <input id="input-import-vcf" type="file" accept=".vcf,text/vcard" style="display:none" />
       </label>
 
       <button class="btn secondary" id="btn-copy-calllist">
-        📋 複製目前靜音／封鎖名單號碼（${callListPeople.length} 人）
+        ${iconHtml("clipboard", 16)} <span>複製目前靜音／封鎖名單號碼（${callListPeople.length} 人）</span>
       </button>
 
       <div class="muted-text" style="font-size:12px;line-height:1.5">
-        ⚠️ <strong>iOS 網頁版限制說明</strong>：iPhone Safari 唔容許網頁直接讀取系統通訊錄或自動靜音／封鎖來電；你可以喺 iPhone「聯絡人」分享聯絡人為 <code>.vcf</code> 匯入電話，當對方跌到門檻時 App 會標示靜音／封鎖狀態。若要全自動系統封鎖（CallKit），需編譯原生 iOS App（見專案資料夾 <code>XiaoQiBu</code>）。
+        <span class="inline-icon-wrap" style="color:var(--orange);font-weight:700">${iconHtml("warning", 14)} <strong>iOS 網頁版限制說明</strong></span>：iPhone Safari 唔容許網頁直接讀取系統通訊錄或自動靜音／封鎖來電；你可以喺 iPhone「聯絡人」分享聯絡人為 <code>.vcf</code> 匯入電話，當對方跌到門檻時 App 會標示靜音／封鎖狀態。若要全自動系統封鎖（CallKit），需編譯原生 iOS App（見專案資料夾 <code>XiaoQiBu</code>）。
       </div>
     </div>
 
@@ -1818,19 +1826,19 @@ function renderSettings() {
 
     <div class="section-title">資料與備份</div>
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
-      <button class="btn secondary" id="btn-add-sample">✨ 加入示範人物與事件</button>
-      <button class="btn secondary" id="btn-export-json">📤 匯出 JSON 備份</button>
-      <label class="btn secondary" style="text-align:center;display:block">
-        📥 匯入 JSON 備份
+      <button class="btn secondary" id="btn-add-sample">${iconHtml("sparkle", 16)} <span>加入示範人物與事件</span></button>
+      <button class="btn secondary" id="btn-export-json">${iconHtml("export", 16)} <span>匯出 JSON 備份</span></button>
+      <label class="btn secondary" style="text-align:center;display:flex;align-items:center;justify-content:center;gap:6px">
+        ${iconHtml("import", 16)} <span>匯入 JSON 備份</span>
         <input id="input-import-json" type="file" accept="application/json" style="display:none" />
       </label>
       <button class="btn danger" id="btn-clear-all" ${state.people.length === 0 && state.events.length === 0 ? "disabled" : ""}>
-        🗑️ 清空所有記錄（${state.people.length} 人 / ${state.events.length} 件事）
+        ${iconHtml("trash", 16)} <span>清空所有記錄（${state.people.length} 人 / ${state.events.length} 件事）</span>
       </button>
     </div>
 
     <div class="card">
-      <div style="font-weight:700;margin-bottom:4px">📱 點樣放上 iPhone 主畫面當 App 用？</div>
+      <div class="inline-icon-wrap" style="font-weight:700;margin-bottom:4px">${iconHtml("phone-modern", 16)} <span>點樣放上 iPhone 主畫面當 App 用？</span></div>
       <div class="muted-text" style="font-size:13px;line-height:1.55">
         用 iPhone Safari 打開呢個網頁後，撳底部中間嘅 <strong>「分享」</strong> 按鈕，再揀 <strong>「加至主畫面」</strong>，就會有「小器簿」App 圖示，可以全螢幕離線使用，所有資料只會儲存在你部 iPhone 入面。
       </div>
@@ -1844,7 +1852,7 @@ function renderSettings() {
       state.settings.uiTheme = next;
       saveState();
       render();
-      showToast(next === "notebook" ? "已切換做「線縫小器簿」📖" : "已切換做「現代 iOS 風」📱");
+      showToast(next === "notebook" ? "已切換做「線縫小器簿」" : "已切換做「現代 iOS 風」");
     };
   });
 
@@ -1901,7 +1909,7 @@ function renderSettings() {
             birthday: card.birthday || "",
             species: "human",
             relationship: "朋友",
-            avatarEmoji: "🙂",
+            avatarEmoji: "avatar-smile",
             note: "",
             phoneNumbers: card.phoneNumbers,
             createdAt: new Date().toISOString()
@@ -2015,7 +2023,9 @@ function importBackup(e) {
       if (!Array.isArray(parsed.people) || !Array.isArray(parsed.events)) {
         throw new Error("格式不正確");
       }
-      state.people = parsed.people;
+      state.people = parsed.people.map((p) =>
+        p && typeof p === "object" ? { ...p, avatarEmoji: normalizeAvatarIconId(p.avatarEmoji) } : p
+      );
       state.events = parsed.events;
       if (parsed.settings) state.settings = sanitizeSettings(parsed.settings);
       saveState();
@@ -2052,7 +2062,7 @@ function openPersonModal(editingPerson) {
     birthday: editingPerson?.birthday || "",
     species: editingPerson?.species && SPECIES[editingPerson.species] ? editingPerson.species : "human",
     relationship: editingPerson?.relationship || "朋友",
-    avatarEmoji: editingPerson?.avatarEmoji || "🙂",
+    avatarEmoji: normalizeAvatarIconId(editingPerson?.avatarEmoji || "avatar-smile"),
     facePhoto: editingPerson?.facePhoto || "",
     note: editingPerson?.note || "",
     phoneNumbers: Array.isArray(editingPerson?.phoneNumbers) ? [...editingPerson.phoneNumbers] : [],
@@ -2070,8 +2080,8 @@ function openPersonModal(editingPerson) {
 
       <div class="field-group">
         <div class="field-label">從 iPhone 通訊錄匯入</div>
-        <label class="btn secondary" style="text-align:center;display:block">
-          📇 揀選聯絡人卡片 (.vcf)
+        <label class="btn secondary" style="text-align:center;display:flex;align-items:center;justify-content:center;gap:6px">
+          ${iconHtml("contact-card", 16)} <span>揀選聯絡人卡片 (.vcf)</span>
           <input id="pm-vcf" type="file" accept=".vcf,text/vcard" style="display:none" />
         </label>
         <div class="muted-text" style="font-size:11px">喺 iPhone「聯絡人」按「分享聯絡人」儲存 .vcf 再匯入，即可自動填入名字、生日同電話。</div>
@@ -2081,11 +2091,11 @@ function openPersonModal(editingPerson) {
         <div class="field-label">相片頭像</div>
         <div class="avatar-upload-row">
           <div class="avatar-preview-circle">
-            ${draft.facePhoto ? `<img src="${draft.facePhoto}" alt="頭像預覽" />` : draft.avatarEmoji}
+            ${draft.facePhoto ? `<img src="${draft.facePhoto}" alt="頭像預覽" />` : avatarIconHtml(draft.avatarEmoji, 32)}
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;flex:1">
-            <label class="btn secondary" style="text-align:center;padding:8px 12px;font-size:13px">
-              📷 ${draft.facePhoto ? "更換相片頭像" : "加入相片做頭像"}
+            <label class="btn secondary" style="text-align:center;padding:8px 12px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px">
+              ${iconHtml("camera", 15)} <span>${draft.facePhoto ? "更換相片頭像" : "加入相片做頭像"}</span>
               <input id="pm-face-photo" type="file" accept="image/*" style="display:none" />
             </label>
             ${draft.facePhoto ? `<button type="button" class="chip" id="pm-remove-photo" style="color:var(--red);align-self:flex-start">移除相片頭像</button>` : ""}
@@ -2098,7 +2108,7 @@ function openPersonModal(editingPerson) {
         <div class="tool-selector-row">
           ${Object.values(SPECIES)
             .map(
-              (sp) => `<button type="button" class="tool-chip ${draft.species === sp.id ? "active" : ""}" data-sp="${sp.id}">${sp.icon} ${sp.title}</button>`
+              (sp) => `<button type="button" class="tool-chip ${draft.species === sp.id ? "active" : ""}" data-sp="${sp.id}">${iconHtml(sp.icon, 14)} ${sp.title}</button>`
             )
             .join("")}
         </div>
@@ -2123,7 +2133,7 @@ function openPersonModal(editingPerson) {
           .map(
             (ph, idx) => `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <span style="font-size:14px">📞 ${escapeHtml(ph)}</span>
+            <span class="inline-icon-wrap" style="font-size:14px">${iconHtml("phone", 14)} <span>${escapeHtml(ph)}</span></span>
             <button type="button" class="chip" data-del-phone="${idx}" style="color:var(--red)">移除</button>
           </div>
         `
@@ -2136,10 +2146,10 @@ function openPersonModal(editingPerson) {
       </div>
 
       <div class="field-group">
-        <div class="field-label">頭像 Emoji</div>
+        <div class="field-label">簡約頭像圖示</div>
         <div class="emoji-grid">
-          ${EMOJI_CHOICES.map(
-            (em) => `<button type="button" class="emoji-opt ${draft.avatarEmoji === em ? "active" : ""}" data-em="${em}">${em}</button>`
+          ${AVATAR_ICON_CHOICES.map(
+            (opt) => `<button type="button" class="emoji-opt ${draft.avatarEmoji === opt.id ? "active" : ""}" data-em="${opt.id}" title="${opt.label}">${avatarIconHtml(opt.id, 24)}</button>`
           ).join("")}
         </div>
       </div>
@@ -2240,7 +2250,7 @@ function openPersonModal(editingPerson) {
             const nextSp = btn.dataset.sp;
             const prevDefault = SPECIES[draft.species]?.defaultEmoji;
             if (!draft.facePhoto && (!draft.avatarEmoji || draft.avatarEmoji === prevDefault)) {
-              draft.avatarEmoji = SPECIES[nextSp]?.defaultEmoji || "🙂";
+              draft.avatarEmoji = SPECIES[nextSp]?.defaultEmoji || "avatar-smile";
             }
             draft.species = nextSp;
             draw();
@@ -2349,7 +2359,7 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
           </div>
           ${
             afterCall.id !== "none"
-              ? `<div style="font-size:12px;font-weight:700;color:${afterCall.color}">${afterCall.icon} 達到「${afterCall.title}」水平</div>`
+              ? `<div class="inline-icon-wrap" style="font-size:12px;font-weight:700;color:${afterCall.color}">${iconHtml(afterCall.icon, 14)} <span>達到「${afterCall.title}」水平</span></div>`
               : ""
           }
         </div>
@@ -2373,14 +2383,14 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
         ${
           lockedPersonId && targetPerson
             ? `<div style="display:flex;justify-content:space-between;align-items:center">
-                <strong>${targetPerson.avatarEmoji} ${escapeHtml(targetPerson.name)}（${escapeHtml(targetPerson.relationship)}）</strong>
+                <strong>${personInlineBadgeHtml(targetPerson)}（${escapeHtml(targetPerson.relationship)}）</strong>
                 ${tierBadgeHtml(computePersonStats(targetPerson, state.events, state.settings).tier)}
               </div>`
             : `<select class="select" id="em-person">
                 ${state.people
                   .map(
                     (p) =>
-                      `<option value="${p.id}" ${p.id === draft.personId ? "selected" : ""}>${p.avatarEmoji} ${escapeHtml(p.name)}（${escapeHtml(p.relationship)}）</option>`
+                      `<option value="${p.id}" ${p.id === draft.personId ? "selected" : ""}>${escapeHtml(p.name)}（${escapeHtml(p.relationship)}）</option>`
                   )
                   .join("")}
               </select>`
@@ -2390,8 +2400,8 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
       <div class="field-group">
         <div class="field-label">事件性質</div>
         <div class="segmented">
-          <button type="button" class="seg-btn ${draft.kind === "good" ? "active" : ""}" data-kind="good">💚 加分（好事）</button>
-          <button type="button" class="seg-btn ${draft.kind === "bad" ? "active" : ""}" data-kind="bad">💢 扣分（壞事）</button>
+          <button type="button" class="seg-btn ${draft.kind === "good" ? "active" : ""}" data-kind="good">${iconHtml("good", 14)} 加分（好事）</button>
+          <button type="button" class="seg-btn ${draft.kind === "bad" ? "active" : ""}" data-kind="bad">${iconHtml("bad", 14)} 扣分（壞事）</button>
         </div>
       </div>
 
@@ -2407,7 +2417,7 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
               return `
                 <button type="button" class="level-card" data-level="${lv}" style="${selected ? `border-color:${tint};background:${tintBg}` : ""}">
                   <div>
-                    <div class="level-card-title">${selected ? "✓ " : ""}${info.title}${DEED_KINDS[draft.kind].title}</div>
+                    <div class="level-card-title inline-icon-wrap">${selected ? iconHtml("check", 14) : ""}<span>${info.title}${DEED_KINDS[draft.kind].title}</span></div>
                     <div class="level-card-hint">${hint}</div>
                   </div>
                   <div class="level-card-pts" style="color:${tint};background:${tintBg}">${formatSigned(pts)}</div>
@@ -2504,7 +2514,7 @@ function openEventModal({ preselectedPersonId = null, defaultKind = "bad", editi
               note: draft.note.trim(),
               date: isoDate
             });
-            showToast(draft.kind === "good" ? "已記下好事 💚" : "已記落小器簿 💢");
+            showToast(draft.kind === "good" ? "已記下好事" : "已記落小器簿");
           }
           saveState();
           closeModal();

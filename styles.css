@@ -162,8 +162,23 @@ html, body {
   color: var(--accent);
 }
 
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.inline-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .tab-icon {
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
   line-height: 1;
 }
 
@@ -253,6 +268,10 @@ html, body {
   padding: 7px 6px;
   border-radius: 8px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 .seg-btn.active {
@@ -685,7 +704,9 @@ html, body {
 }
 
 .empty-emoji {
-  font-size: 46px;
+  color: var(--text-tertiary);
+  display: grid;
+  place-items: center;
 }
 
 .empty-title {
@@ -707,6 +728,10 @@ html, body {
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .btn.primary {
@@ -840,6 +865,9 @@ html, body {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .chip.active {
@@ -849,16 +877,16 @@ html, body {
 
 .emoji-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
 
 .emoji-opt {
   border: 2px solid transparent;
   background: var(--fill);
+  color: var(--text);
   border-radius: 50%;
   aspect-ratio: 1;
-  font-size: 22px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1216,6 +1244,9 @@ html, body {
 }
 
 .species-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
