@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEED_LOG_PAGE_SIZE,
   DEFAULT_SETTINGS,
   SPECIES,
   UI_THEMES,
@@ -9,6 +10,7 @@ import {
   computePersonStats,
   createSampleData,
   getCallAction,
+  getLedgerPageMeta,
   getResolvedTier,
   getTier,
   getTierProgress,
@@ -16,6 +18,7 @@ import {
   offsetAdvice,
   parseVCard,
   pointsFor,
+  resolveAdjacentLedgerTarget,
   sanitizeSettings,
   zoneChant
 } from "../core.js";
@@ -152,4 +155,68 @@ test("villainTool supports slipper, hammer, machete, duster, pan safely", () => 
   assert.equal(VILLAIN_TOOLS.machete.title, "開山刀");
   assert.equal(sanitizeSettings({ villainTool: "machete" }).villainTool, "machete");
   assert.equal(sanitizeSettings({ villainTool: "unknown" }).villainTool, "slipper");
+});
+
+test("getLedgerPageMeta splits profile page 1 and paginated deed log pages", () => {
+  const emptyMeta = getLedgerPageMeta(0, 0);
+  assert.equal(emptyMeta.totalPages, 2);
+  assert.equal(emptyMeta.isProfilePage, true);
+  assert.equal(emptyMeta.subPage, 0);
+
+  const emptyDeed = getLedgerPageMeta(0, 1);
+  assert.equal(emptyDeed.isProfilePage, false);
+  assert.equal(emptyDeed.deedPageNumber, 1);
+  assert.equal(emptyDeed.deedPageCount, 1);
+  assert.equal(emptyDeed.startIndex, 0);
+  assert.equal(emptyDeed.endIndex, 0);
+
+  const twoDeedPages = getLedgerPageMeta(8, 2);
+  assert.equal(DEED_LOG_PAGE_SIZE, 6);
+  assert.equal(twoDeedPages.totalPages, 3);
+  assert.equal(twoDeedPages.deedPageCount, 2);
+  assert.equal(twoDeedPages.subPage, 2);
+  assert.equal(twoDeedPages.deedPageNumber, 2);
+  assert.equal(twoDeedPages.startIndex, 6);
+  assert.equal(twoDeedPages.endIndex, 8);
+
+  assert.equal(getLedgerPageMeta(8, -3).subPage, 0);
+  assert.equal(getLedgerPageMeta(8, 99).subPage, 2);
+});
+
+test("resolveAdjacentLedgerTarget flows across person sub-pages and adjacent people", () => {
+  const entries = [
+    { person: { id: "p1" }, stats: { events: new Array(8).fill({}) } },
+    { person: { id: "p2" }, stats: { events: new Array(2).fill({}) } }
+  ];
+
+  // p1 has 3 pages: 0 (profile), 1 (deeds 1/2), 2 (deeds 2/2)
+  assert.equal(resolveAdjacentLedgerTarget(entries, 0, 0, "prev", 8), null);
+  assert.deepEqual(resolveAdjacentLedgerTarget(entries, 0, 0, "next", 8), {
+    personId: "p1",
+    subPage: 1,
+    resetFilter: false
+  });
+  assert.deepEqual(resolveAdjacentLedgerTarget(entries, 0, 1, "next", 8), {
+    personId: "p1",
+    subPage: 2,
+    resetFilter: false
+  });
+  assert.deepEqual(resolveAdjacentLedgerTarget(entries, 0, 2, "next", 8), {
+    personId: "p2",
+    subPage: 0,
+    resetFilter: true
+  });
+
+  // p2 Page 0 going prev jumps to p1's last Deed Log page (subPage 2)
+  assert.deepEqual(resolveAdjacentLedgerTarget(entries, 1, 0, "prev", 2), {
+    personId: "p1",
+    subPage: 2,
+    resetFilter: true
+  });
+  assert.deepEqual(resolveAdjacentLedgerTarget(entries, 1, 0, "next", 2), {
+    personId: "p2",
+    subPage: 1,
+    resetFilter: false
+  });
+  assert.equal(resolveAdjacentLedgerTarget(entries, 1, 1, "next", 2), null);
 });

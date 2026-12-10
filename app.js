@@ -1,4 +1,5 @@
 import {
+  DEED_LOG_PAGE_SIZE,
   DEFAULT_SETTINGS,
   DEED_KINDS,
   DEED_LEVELS,
@@ -11,6 +12,7 @@ import {
   createSampleData,
   formatSigned,
   getCallAction,
+  getLedgerPageMeta,
   getResolvedTier,
   getTier,
   getTierProgress,
@@ -18,6 +20,7 @@ import {
   offsetAdvice,
   parseVCard,
   pointsFor,
+  resolveAdjacentLedgerTarget,
   ratioDescriptions,
   sanitizeSettings,
   zoneChant
@@ -32,6 +35,7 @@ const state = loadState();
 const ui = {
   tab: "ranking", // ranking | book | timeline | villain | settings
   bookPersonId: null,
+  bookSubPage: 0, // 0 = 詳細資料, 1+ = DEED LOG pages
   search: "",
   peopleFilter: "all", // all | good | neutral | grudge
   sortOption: "lowest", // lowest | highest | recent | name
@@ -76,12 +80,14 @@ function getOrderedPeopleForBook() {
     });
 }
 
-function flipLedgerToPerson(nextPersonId, direction) {
+function flipLedgerTo(nextPersonId, nextSubPage = 0, direction = "forward", resetFilter = false) {
   const wrapEl = document.getElementById("ledger-book-wrap");
   const sheetEl = document.getElementById("ledger-book-sheet");
+  const targetSub = Math.max(0, Math.floor(Number(nextSubPage) || 0));
   if (!wrapEl || !sheetEl) {
     ui.bookPersonId = nextPersonId;
-    ui.detailFilter = "all";
+    ui.bookSubPage = targetSub;
+    if (resetFilter) ui.detailFilter = "all";
     render();
     return;
   }
@@ -91,7 +97,8 @@ function flipLedgerToPerson(nextPersonId, direction) {
   clone.classList.add("ledger-flip-clone", direction === "backward" ? "flip-backward" : "flip-forward");
 
   ui.bookPersonId = nextPersonId;
-  ui.detailFilter = "all";
+  ui.bookSubPage = targetSub;
+  if (resetFilter) ui.detailFilter = "all";
   render();
 
   const newWrapEl = document.getElementById("ledger-book-wrap");
@@ -298,6 +305,8 @@ function renderTopBar() {
         state.events = state.events.filter((e) => e.personId !== person.id);
         saveState();
         ui.bookPersonId = null;
+        ui.bookSubPage = 0;
+        ui.detailFilter = "all";
         render();
         showToast("已刪除人物");
       }
@@ -535,6 +544,7 @@ function renderPeopleList() {
     row.onclick = (e) => {
       if (e.target.closest("button")) return;
       ui.bookPersonId = row.dataset.personId;
+      ui.bookSubPage = 0;
       ui.detailFilter = "all";
       ui.tab = "book";
       render();
@@ -563,7 +573,7 @@ function renderLedgerBook() {
       <div class="card empty-state">
         <div class="empty-emoji">📒</div>
         <div class="empty-title">小器簿未有任何人頁</div>
-        <div class="empty-desc">每人獨立一頁，揭頁翻睇恩怨記錄！先新增第一個人物或加入示範資料。</div>
+        <div class="empty-desc">每人第 1 頁詳細資料，揭下一頁睇恩怨實錄！先新增第一個人物或加入示範資料。</div>
         <button class="btn primary" id="book-add-person">新增第一個人物</button>
         <button class="btn secondary" id="book-sample-btn">加入示範資料睇效果</button>
       </div>
@@ -577,6 +587,7 @@ function renderLedgerBook() {
   if (activeIdx === -1) {
     activeIdx = 0;
     ui.bookPersonId = ordered[0].person.id;
+    ui.bookSubPage = 0;
   }
 
   const { person, stats } = ordered[activeIdx];
@@ -585,15 +596,36 @@ function renderLedgerBook() {
   const advice = offsetAdvice(stats.score, state.settings);
   const callAction = getCallAction(stats.score, state.settings);
   const phones = Array.isArray(person.phoneNumbers) ? person.phoneNumbers : [];
-  const totalPages = ordered.length;
-  const prevEntry = activeIdx > 0 ? ordered[activeIdx - 1] : null;
-  const nextEntry = activeIdx < totalPages - 1 ? ordered[activeIdx + 1] : null;
 
   const visibleEvents = stats.events.filter((ev) => {
     if (ui.detailFilter === "good") return ev.kind === "good";
     if (ui.detailFilter === "bad") return ev.kind === "bad";
     return true;
   });
+
+  const pageMeta = getLedgerPageMeta(visibleEvents.length, ui.bookSubPage, DEED_LOG_PAGE_SIZE);
+  ui.bookSubPage = pageMeta.subPage;
+
+  const prevTarget = resolveAdjacentLedgerTarget(
+    ordered,
+    activeIdx,
+    pageMeta.subPage,
+    "prev",
+    visibleEvents.length,
+    DEED_LOG_PAGE_SIZE
+  );
+  const nextTarget = resolveAdjacentLedgerTarget(
+    ordered,
+    activeIdx,
+    pageMeta.subPage,
+    "next",
+    visibleEvents.length,
+    DEED_LOG_PAGE_SIZE
+  );
+
+  const pageEvents = pageMeta.isProfilePage
+    ? []
+    : visibleEvents.slice(pageMeta.startIndex, pageMeta.endIndex);
 
   const dateText = new Date(stats.lastUpdated).toLocaleDateString("zh-HK", {
     year: "numeric",
@@ -606,181 +638,267 @@ function renderLedgerBook() {
     ? `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`
     : `<span style="font-size:38px">${person.avatarEmoji}</span>`;
 
-  mainEl.innerHTML = `
-    <div id="ledger-book-wrap" class="ledger-book-wrap">
-      <div id="ledger-book-sheet" class="ledger-book-sheet">
-        <!-- 1. Top Meta Row: DATE + RANKING + DEEDS -->
-        <div class="ledger-grid-2">
-          <div class="ledger-cell">
-            <div><span class="ledger-en">DATE</span><span class="ledger-zh">更新日期</span></div>
-            <div class="ledger-val" style="font-size:13px">${escapeHtml(dateText)}</div>
-            <div style="margin-top:7px"><span class="ledger-en">RANKING</span><span class="ledger-zh">恩怨等級</span></div>
-            <div class="rank-circles">
-              ${orderedTiers
-                .map((t) => {
-                  const isActive = t.id === stats.tier.id;
-                  const resolvedName = getTierTitle(t, stats.species, person.relationship || "");
-                  return `<span class="rank-dot ${isActive ? "active" : ""}" style="${isActive ? `background:${t.color};border-color:${t.color}` : ""}" title="${resolvedName}">${t.rank + 1}</span>`;
-                })
-                .join("")}
-            </div>
-            <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              ${tierBadgeHtml(stats.tier)}
-              <strong class="${scoreColorClass(stats.score)}" style="font-size:15px">${formatSigned(stats.score)} 分</strong>
-            </div>
-          </div>
+  const miniPortraitHtml = person.facePhoto
+    ? `<img src="${person.facePhoto}" alt="${escapeHtml(person.name)}" />`
+    : `<span>${person.avatarEmoji}</span>`;
 
-          <div class="ledger-cell">
-            <div><span class="ledger-en">HOW MANY DEEDS</span><span class="ledger-zh">功過統計</span></div>
-            <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
-              <div style="display:flex;justify-content:space-between;font-size:12px">
-                <span class="good-text" style="font-weight:700">💚 好事 (${stats.goodCount})</span>
-                <span>高${stats.breakdown.good.high} 中${stats.breakdown.good.medium} 低${stats.breakdown.good.low}</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:12px">
-                <span class="bad-text" style="font-weight:700">💢 壞事 (${stats.badCount})</span>
-                <span>高${stats.breakdown.bad.high} 中${stats.breakdown.bad.medium} 低${stats.breakdown.bad.low}</span>
-              </div>
-            </div>
-            <div class="progress-wrap" style="margin-top:10px">
-              <div class="progress-track">
-                <div class="progress-fill" style="width:${Math.round(prog.ratio * 100)}%;background:${stats.tier.color}"></div>
-              </div>
-              <div style="font-size:10px;opacity:0.75;margin-top:2px">
-                ${prog.higher ? `差 ${prog.toUpgrade} 分升「${prog.higher.title}」` : "已達最高等級"}
-              </div>
-            </div>
+  const pageLabel = pageMeta.isProfilePage
+    ? `第 1/${pageMeta.totalPages} 頁 · 詳細資料`
+    : `第 ${pageMeta.subPage + 1}/${pageMeta.totalPages} 頁 · DEED LOG${
+        pageMeta.deedPageCount > 1 ? ` (${pageMeta.deedPageNumber}/${pageMeta.deedPageCount})` : ""
+      }`;
+
+  const profileBodyHtml = `
+    <!-- 1. Top Meta Row: DATE + RANKING + DEEDS -->
+    <div class="ledger-grid-2">
+      <div class="ledger-cell">
+        <div><span class="ledger-en">DATE</span><span class="ledger-zh">更新日期</span></div>
+        <div class="ledger-val" style="font-size:13px">${escapeHtml(dateText)}</div>
+        <div style="margin-top:7px"><span class="ledger-en">RANKING</span><span class="ledger-zh">恩怨等級</span></div>
+        <div class="rank-circles">
+          ${orderedTiers
+            .map((t) => {
+              const isActive = t.id === stats.tier.id;
+              const resolvedName = getTierTitle(t, stats.species, person.relationship || "");
+              return `<span class="rank-dot ${isActive ? "active" : ""}" style="${isActive ? `background:${t.color};border-color:${t.color}` : ""}" title="${resolvedName}">${t.rank + 1}</span>`;
+            })
+            .join("")}
+        </div>
+        <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${tierBadgeHtml(stats.tier)}
+          <strong class="${scoreColorClass(stats.score)}" style="font-size:15px">${formatSigned(stats.score)} 分</strong>
+        </div>
+      </div>
+
+      <div class="ledger-cell">
+        <div><span class="ledger-en">HOW MANY DEEDS</span><span class="ledger-zh">功過統計</span></div>
+        <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;font-size:12px">
+            <span class="good-text" style="font-weight:700">💚 好事 (${stats.goodCount})</span>
+            <span>高${stats.breakdown.good.high} 中${stats.breakdown.good.medium} 低${stats.breakdown.good.low}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px">
+            <span class="bad-text" style="font-weight:700">💢 壞事 (${stats.badCount})</span>
+            <span>高${stats.breakdown.bad.high} 中${stats.breakdown.bad.medium} 低${stats.breakdown.bad.low}</span>
           </div>
         </div>
-
-        <!-- 2. Note & Portrait Sketch Box -->
-        <div class="ledger-note-portrait">
-          <div class="ledger-cell">
-            <div><span class="ledger-en">WRITE / NOTE!!</span><span class="ledger-zh">記低你嘅觀察</span></div>
-            <div style="font-size:13px;line-height:1.45;margin-top:4px;min-height:40px">
-              ${person.note ? escapeHtml(person.note) : `<span style="opacity:0.55">${escapeHtml(stats.tier.subtitle)}</span>`}
-            </div>
-            ${
-              advice
-                ? `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(245,124,0,0.12);font-size:11px;line-height:1.35">⚖️ ${escapeHtml(advice)}</div>`
-                : ""
-            }
+        <div class="progress-wrap" style="margin-top:10px">
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${Math.round(prog.ratio * 100)}%;background:${stats.tier.color}"></div>
           </div>
-          <div class="ledger-portrait-box">
-            <label class="ledger-portrait-frame" style="cursor:pointer" title="撳呢度換相片頭像">
-              ${portraitHtml}
-              <input id="ledger-photo-input" type="file" accept="image/*" style="display:none" />
-            </label>
-            <label for="ledger-photo-input" class="chip" style="font-size:10px;padding:3px 7px;cursor:pointer">
-              📷 ${person.facePhoto ? "換頭像" : "加相片"}
-            </label>
+          <div style="font-size:10px;opacity:0.75;margin-top:2px">
+            ${prog.higher ? `差 ${prog.toUpgrade} 分升「${prog.higher.title}」` : "已達最高等級"}
           </div>
         </div>
+      </div>
+    </div>
 
-        <!-- 3. Who / Nickname / Birthday / Relationship / Call Grid -->
-        <div class="ledger-grid-2">
-          <div class="ledger-cell">
-            <div><span class="ledger-en">WHO</span><span class="ledger-zh">是誰</span></div>
-            <div class="ledger-val">${escapeHtml(person.name)}</div>
-            <div style="margin-top:5px"><span class="ledger-en">NICKNAME</span><span class="ledger-zh">暱稱</span></div>
-            <div class="ledger-val" style="font-size:12px">
-              ${person.nickname ? `aka ${escapeHtml(person.nickname)}` : `<span style="opacity:0.45">未填（aka ...）</span>`}
-            </div>
-            <div style="margin-top:5px"><span class="ledger-en">SPECIES · BIRTHDAY · REL</span><span class="ledger-zh">種族 · 生日 · 關係</span></div>
-            <div class="ledger-val" style="font-size:12px">
-              ${speciesInfo.icon} ${speciesInfo.title} · ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
-            </div>
-          </div>
-          <div class="ledger-cell">
-            <div><span class="ledger-en">CALL POLICY</span><span class="ledger-zh">來電管理</span></div>
-            <div class="ledger-val" style="font-size:13px;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
-            <div style="font-size:11px;opacity:0.75;margin-top:2px;word-break:break-all">
-              ${phones.length > 0 ? escapeHtml(phones.join("、")) : "未綁定電話"}
-            </div>
-            <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
-              <button class="chip" id="detail-bind-phone" style="font-size:11px;padding:4px 8px">${phones.length > 0 ? "管理電話" : "＋ 綁定電話"}</button>
-              ${phones.length > 0 ? `<button class="chip" id="detail-copy-phone" style="font-size:11px;padding:4px 8px">複製</button>` : ""}
-            </div>
+    <!-- 2. Note & Portrait Sketch Box -->
+    <div class="ledger-note-portrait">
+      <div class="ledger-cell">
+        <div><span class="ledger-en">WRITE / NOTE!!</span><span class="ledger-zh">記低你嘅觀察</span></div>
+        <div style="font-size:13px;line-height:1.45;margin-top:4px;min-height:40px">
+          ${person.note ? escapeHtml(person.note) : `<span style="opacity:0.55">${escapeHtml(stats.tier.subtitle)}</span>`}
+        </div>
+        ${
+          advice
+            ? `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(245,124,0,0.12);font-size:11px;line-height:1.35">⚖️ ${escapeHtml(advice)}</div>`
+            : ""
+        }
+      </div>
+      <div class="ledger-portrait-box">
+        <label class="ledger-portrait-frame" style="cursor:pointer" title="撳呢度換相片頭像">
+          ${portraitHtml}
+          <input id="ledger-photo-input" type="file" accept="image/*" style="display:none" />
+        </label>
+        <label for="ledger-photo-input" class="chip" style="font-size:10px;padding:3px 7px;cursor:pointer">
+          📷 ${person.facePhoto ? "換頭像" : "加相片"}
+        </label>
+      </div>
+    </div>
+
+    <!-- 3. Who / Nickname / Birthday / Relationship / Call Grid -->
+    <div class="ledger-grid-2">
+      <div class="ledger-cell">
+        <div><span class="ledger-en">WHO</span><span class="ledger-zh">是誰</span></div>
+        <div class="ledger-val">${escapeHtml(person.name)}</div>
+        <div style="margin-top:5px"><span class="ledger-en">NICKNAME</span><span class="ledger-zh">暱稱</span></div>
+        <div class="ledger-val" style="font-size:12px">
+          ${person.nickname ? `aka ${escapeHtml(person.nickname)}` : `<span style="opacity:0.45">未填（aka ...）</span>`}
+        </div>
+        <div style="margin-top:5px"><span class="ledger-en">SPECIES · BIRTHDAY · REL</span><span class="ledger-zh">種族 · 生日 · 關係</span></div>
+        <div class="ledger-val" style="font-size:12px">
+          ${speciesInfo.icon} ${speciesInfo.title} · ${person.birthday ? `🎂 ${escapeHtml(person.birthday)} · ` : ""}${escapeHtml(person.relationship)}
+        </div>
+      </div>
+      <div class="ledger-cell">
+        <div><span class="ledger-en">CALL POLICY</span><span class="ledger-zh">來電管理</span></div>
+        <div class="ledger-val" style="font-size:13px;color:${callAction.color}">${callAction.icon} ${escapeHtml(callAction.title)}</div>
+        <div style="font-size:11px;opacity:0.75;margin-top:2px;word-break:break-all">
+          ${phones.length > 0 ? escapeHtml(phones.join("、")) : "未綁定電話"}
+        </div>
+        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+          <button class="chip" id="detail-bind-phone" style="font-size:11px;padding:4px 8px">${phones.length > 0 ? "管理電話" : "＋ 綁定電話"}</button>
+          ${phones.length > 0 ? `<button class="chip" id="detail-copy-phone" style="font-size:11px;padding:4px 8px">複製</button>` : ""}
+        </div>
+      </div>
+    </div>
+
+    <div class="ledger-grid-2">
+      <div class="ledger-cell">
+        <div><span class="ledger-en">DROP BUFFER</span><span class="ledger-zh">跌級警戒</span></div>
+        <div class="ledger-val" style="font-size:12px">
+          ${prog.lower ? `再扣 ${prog.toDowngrade} 分跌落「${prog.lower.title}」` : "已處最低等級"}
+        </div>
+      </div>
+      <div class="ledger-cell" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+        <div>
+          <div><span class="ledger-en">VILLAIN HITS</span><span class="ledger-zh">打小人</span></div>
+          <div class="ledger-val" style="font-size:13px">累計 ${person.villainHitCount || 0} 下</div>
+        </div>
+        <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">🩴 去打</button>
+      </div>
+    </div>
+
+    <!-- 4. Quick Add Good / Bad -->
+    <div class="ledger-actions-bar">
+      <button class="big-action-btn good" id="detail-add-good" style="padding:10px;font-size:14px">＋ 記一筆好事</button>
+      <button class="big-action-btn bad" id="detail-add-bad" style="padding:10px;font-size:14px">－ 記一筆壞事</button>
+    </div>
+
+    <!-- 5. Teaser to Flip to Page 2 Deed Log -->
+    <button class="ledger-next-deed-teaser" id="ledger-goto-deeds-btn" type="button">
+      <span>📖 揭下一頁睇 DEED LOG（共 ${stats.events.length} 筆恩怨實錄）</span>
+      <span class="ledger-teaser-arrow">下一頁 ›</span>
+    </button>
+  `;
+
+  const deedLogBodyHtml = `
+    <div class="ledger-deed-person-bar">
+      <div class="ledger-mini-avatar">${miniPortraitHtml}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <strong style="font-size:14px">${escapeHtml(person.name)}</strong>
+          ${person.nickname ? `<span style="font-size:11px;opacity:0.7">aka ${escapeHtml(person.nickname)}</span>` : ""}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+          ${tierBadgeHtml(stats.tier)}
+          <strong class="${scoreColorClass(stats.score)}" style="font-size:13px">${formatSigned(stats.score)} 分</strong>
+        </div>
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0">
+        <button class="chip good-text" id="detail-add-good" style="font-size:11px;padding:5px 8px;font-weight:700">＋ 好事</button>
+        <button class="chip bad-text" id="detail-add-bad" style="font-size:11px;padding:5px 8px;font-weight:700">－ 壞事</button>
+      </div>
+    </div>
+
+    <div class="ledger-dialogue-box">
+      <div class="ledger-dialogue-header">
+        <div>
+          <div class="ledger-dialogue-title">DEED LOG</div>
+          <div style="font-size:11px;opacity:0.65">
+            恩怨實錄（共 ${visibleEvents.length} 筆${pageMeta.deedPageCount > 1 ? ` · 第 ${pageMeta.deedPageNumber}/${pageMeta.deedPageCount} 頁` : ""}）
           </div>
         </div>
-
-        <div class="ledger-grid-2">
-          <div class="ledger-cell">
-            <div><span class="ledger-en">DROP BUFFER</span><span class="ledger-zh">跌級警戒</span></div>
-            <div class="ledger-val" style="font-size:12px">
-              ${prog.lower ? `再扣 ${prog.toDowngrade} 分跌落「${prog.lower.title}」` : "已處最低等級"}
-            </div>
-          </div>
-          <div class="ledger-cell" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-            <div>
-              <div><span class="ledger-en">VILLAIN HITS</span><span class="ledger-zh">打小人</span></div>
-              <div class="ledger-val" style="font-size:13px">累計 ${person.villainHitCount || 0} 下</div>
-            </div>
-            <button class="chip" id="detail-hit-villain" style="font-size:11px;padding:5px 9px">🩴 去打</button>
-          </div>
+        <div class="segmented" id="detail-filter-seg" style="width:168px">
+          ${[
+            ["all", "全部"],
+            ["good", "好事"],
+            ["bad", "壞事"]
+          ]
+            .map(([k, label]) => `<button class="seg-btn ${ui.detailFilter === k ? "active" : ""}" data-df="${k}" style="padding:4px;font-size:11px">${label}</button>`)
+            .join("")}
         </div>
+      </div>
 
-        <!-- 4. Quick Add Good / Bad -->
-        <div class="ledger-actions-bar">
-          <button class="big-action-btn good" id="detail-add-good" style="padding:10px;font-size:14px">＋ 記一筆好事</button>
-          <button class="big-action-btn bad" id="detail-add-bad" style="padding:10px;font-size:14px">－ 記一筆壞事</button>
-        </div>
+      ${
+        pageEvents.length === 0
+          ? `<div style="padding:28px 10px;text-align:center;font-size:13px;opacity:0.65">呢一頁暫時未有記錄，撳右上角按鈕記低一筆！</div>`
+          : `<div class="ledger-ruled-list">${pageEvents.map((ev) => eventRowHtml(ev, false)).join("")}</div>`
+      }
+    </div>
+  `;
 
-        <!-- 5. Dialogue / Deed Log Section -->
-        <div class="ledger-dialogue-box">
-          <div class="ledger-dialogue-header">
-            <div>
-              <div class="ledger-dialogue-title">DEED LOG</div>
-              <div style="font-size:11px;opacity:0.65">恩怨實錄（${visibleEvents.length} 筆）</div>
-            </div>
-            <div class="segmented" id="detail-filter-seg" style="width:168px">
-              ${[
-                ["all", "全部"],
-                ["good", "好事"],
-                ["bad", "壞事"]
-              ]
-                .map(([k, label]) => `<button class="seg-btn ${ui.detailFilter === k ? "active" : ""}" data-df="${k}" style="padding:4px;font-size:11px">${label}</button>`)
-                .join("")}
-            </div>
-          </div>
-
-          ${
-            visibleEvents.length === 0
-              ? `<div style="padding:18px 10px;text-align:center;font-size:13px;opacity:0.65">呢一頁暫時未有記錄，撳上面按鈕記低一筆！</div>`
-              : `<div class="ledger-ruled-list">${visibleEvents.map((ev) => eventRowHtml(ev, false)).join("")}</div>`
-          }
-        </div>
-
-        <!-- 6. One-Person-Per-Page Pager + Printed Tagline -->
-        <div class="ledger-pager">
-          <button class="chip" id="ledger-prev-btn" ${prevEntry ? "" : "disabled"} style="${prevEntry ? "" : "opacity:0.38"}">‹ 上一頁</button>
-          <select class="select-pill" id="ledger-page-select" aria-label="切換頁數" style="max-width:170px">
-            ${ordered
-              .map(
-                (entry, idx) =>
-                  `<option value="${entry.person.id}" ${idx === activeIdx ? "selected" : ""}>第 ${idx + 1}/${totalPages} 頁 · ${escapeHtml(entry.person.name)}</option>`
-              )
-              .join("")}
-          </select>
-          <button class="chip" id="ledger-next-btn" ${nextEntry ? "" : "disabled"} style="${nextEntry ? "" : "opacity:0.38"}">下一頁 ›</button>
-        </div>
-
-        <div class="ledger-tagline">小器簿 · 左右掃動或撳上下頁揭睇下一個人 · RECORD EVERY DEED</div>
+  const bottomDockHtml = `
+    <div class="ledger-person-dock" id="ledger-person-dock">
+      <div class="ledger-person-dock-head">
+        <span>👤 快速揀人揭過去</span>
+        <span>第 ${activeIdx + 1}/${ordered.length} 位</span>
+      </div>
+      <div class="ledger-person-strip" id="ledger-person-strip">
+        ${ordered
+          .map((entry) => {
+            const p = entry.person;
+            const s = entry.stats;
+            const isActive = p.id === person.id;
+            const thumb = p.facePhoto
+              ? `<img src="${p.facePhoto}" alt="${escapeHtml(p.name)}" />`
+              : `<span>${p.avatarEmoji}</span>`;
+            return `
+              <button
+                type="button"
+                class="ledger-person-pill ${isActive ? "active" : ""}"
+                data-jump-person="${p.id}"
+                aria-current="${isActive ? "page" : "false"}"
+              >
+                <span class="ledger-pill-avatar">${thumb}</span>
+                <span class="ledger-pill-name">${escapeHtml(p.name)}</span>
+                <span class="ledger-pill-score ${isActive ? "" : scoreColorClass(s.score)}">${formatSigned(s.score)}</span>
+              </button>
+            `;
+          })
+          .join("")}
       </div>
     </div>
   `;
 
-  document.getElementById("detail-add-good").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
-  document.getElementById("detail-add-bad").onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
-  document.getElementById("detail-hit-villain").onclick = () => {
-    ui.villainTargetId = person.id;
-    ui.villainSessionHits = 0;
-    ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
-    ui.tab = "villain";
-    render();
-  };
+  mainEl.innerHTML = `
+    <div id="ledger-book-wrap" class="ledger-book-wrap">
+      <div id="ledger-book-sheet" class="ledger-book-sheet">
+        <div class="ledger-page-banner">
+          <div class="ledger-page-label">${pageLabel}</div>
+          <div class="ledger-page-tabs">
+            <button type="button" class="ledger-page-tab ${pageMeta.isProfilePage ? "active" : ""}" id="ledger-tab-profile">詳細資料</button>
+            <button type="button" class="ledger-page-tab ${!pageMeta.isProfilePage ? "active" : ""}" id="ledger-tab-deeds">DEED LOG (${stats.events.length})</button>
+          </div>
+        </div>
 
-  document.getElementById("detail-bind-phone").onclick = () => openPersonModal(person);
+        ${pageMeta.isProfilePage ? profileBodyHtml : deedLogBodyHtml}
+
+        <!-- Pager Bar + Printed Tagline -->
+        <div class="ledger-pager">
+          <button class="chip" id="ledger-prev-btn" ${prevTarget ? "" : "disabled"} style="${prevTarget ? "" : "opacity:0.38"}">‹ 上一頁</button>
+          <div class="ledger-pager-status">
+            ${escapeHtml(person.name)} · 第 ${pageMeta.subPage + 1}/${pageMeta.totalPages} 頁
+          </div>
+          <button class="chip" id="ledger-next-btn" ${nextTarget ? "" : "disabled"} style="${nextTarget ? "" : "opacity:0.38"}">下一頁 ›</button>
+        </div>
+
+        <div class="ledger-tagline">小器簿 · 第 1 頁詳細資料 · 揭下一頁睇 DEED LOG · 左右掃動翻頁</div>
+      </div>
+    </div>
+    ${bottomDockHtml}
+  `;
+
+  const addGoodBtn = document.getElementById("detail-add-good");
+  if (addGoodBtn) addGoodBtn.onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "good" });
+  const addBadBtn = document.getElementById("detail-add-bad");
+  if (addBadBtn) addBadBtn.onclick = () => openEventModal({ preselectedPersonId: person.id, defaultKind: "bad" });
+
+  const hitBtn = document.getElementById("detail-hit-villain");
+  if (hitBtn) {
+    hitBtn.onclick = () => {
+      ui.villainTargetId = person.id;
+      ui.villainSessionHits = 0;
+      ui.villainChant = `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
+      ui.tab = "villain";
+      render();
+    };
+  }
+
+  const bindPhoneBtn = document.getElementById("detail-bind-phone");
+  if (bindPhoneBtn) bindPhoneBtn.onclick = () => openPersonModal(person);
+
   const ledgerPhotoInput = document.getElementById("ledger-photo-input");
   if (ledgerPhotoInput) {
     ledgerPhotoInput.onchange = async (e) => {
@@ -796,6 +914,7 @@ function renderLedgerBook() {
       }
     };
   }
+
   const copyPhoneBtn = document.getElementById("detail-copy-phone");
   if (copyPhoneBtn) {
     copyPhoneBtn.onclick = async () => {
@@ -808,33 +927,63 @@ function renderLedgerBook() {
     };
   }
 
+  const tabProfileBtn = document.getElementById("ledger-tab-profile");
+  if (tabProfileBtn) {
+    tabProfileBtn.onclick = () => {
+      if (!pageMeta.isProfilePage) flipLedgerTo(person.id, 0, "backward", false);
+    };
+  }
+
+  const tabDeedsBtn = document.getElementById("ledger-tab-deeds");
+  if (tabDeedsBtn) {
+    tabDeedsBtn.onclick = () => {
+      if (pageMeta.isProfilePage) flipLedgerTo(person.id, 1, "forward", false);
+    };
+  }
+
+  const gotoDeedsBtn = document.getElementById("ledger-goto-deeds-btn");
+  if (gotoDeedsBtn) {
+    gotoDeedsBtn.onclick = () => flipLedgerTo(person.id, 1, "forward", false);
+  }
+
   document.querySelectorAll("#detail-filter-seg .seg-btn").forEach((btn) => {
     btn.onclick = () => {
       ui.detailFilter = btn.dataset.df;
+      ui.bookSubPage = 1;
       renderLedgerBook();
     };
   });
 
   const prevBtn = document.getElementById("ledger-prev-btn");
-  if (prevBtn && prevEntry) {
-    prevBtn.onclick = () => flipLedgerToPerson(prevEntry.person.id, "backward");
+  if (prevBtn && prevTarget) {
+    prevBtn.onclick = () =>
+      flipLedgerTo(prevTarget.personId, prevTarget.subPage, "backward", prevTarget.resetFilter);
   }
   const nextBtn = document.getElementById("ledger-next-btn");
-  if (nextBtn && nextEntry) {
-    nextBtn.onclick = () => flipLedgerToPerson(nextEntry.person.id, "forward");
-  }
-  const pageSel = document.getElementById("ledger-page-select");
-  if (pageSel) {
-    pageSel.onchange = (e) => {
-      const targetId = e.target.value;
-      const targetIdx = ordered.findIndex((x) => x.person.id === targetId);
-      if (targetIdx !== -1 && targetId !== person.id) {
-        flipLedgerToPerson(targetId, targetIdx > activeIdx ? "forward" : "backward");
-      }
-    };
+  if (nextBtn && nextTarget) {
+    nextBtn.onclick = () =>
+      flipLedgerTo(nextTarget.personId, nextTarget.subPage, "forward", nextTarget.resetFilter);
   }
 
-  // Horizontal swipe ONLY inside 小器簿 flips between person pages
+  document.querySelectorAll("[data-jump-person]").forEach((pill) => {
+    pill.onclick = () => {
+      const targetId = pill.dataset.jumpPerson;
+      const targetIdx = ordered.findIndex((x) => x.person.id === targetId);
+      if (targetIdx === -1) return;
+      if (targetId !== person.id) {
+        flipLedgerTo(targetId, 0, targetIdx > activeIdx ? "forward" : "backward", true);
+      } else if (pageMeta.subPage > 0) {
+        flipLedgerTo(person.id, 0, "backward", false);
+      }
+    };
+  });
+
+  const activePill = document.querySelector(".ledger-person-pill.active");
+  if (activePill && typeof activePill.scrollIntoView === "function") {
+    activePill.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+  }
+
+  // Horizontal swipe ONLY inside 小器簿 flips between pages & adjacent people
   const wrapEl = document.getElementById("ledger-book-wrap");
   if (wrapEl) {
     let sx = 0;
@@ -853,10 +1002,10 @@ function renderLedgerBook() {
         const dx = e.changedTouches[0].clientX - sx;
         const dy = e.changedTouches[0].clientY - sy;
         if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.75) return;
-        if (dx < -60 && nextEntry) {
-          flipLedgerToPerson(nextEntry.person.id, "forward");
-        } else if (dx > 60 && prevEntry) {
-          flipLedgerToPerson(prevEntry.person.id, "backward");
+        if (dx < -60 && nextTarget) {
+          flipLedgerTo(nextTarget.personId, nextTarget.subPage, "forward", nextTarget.resetFilter);
+        } else if (dx > 60 && prevTarget) {
+          flipLedgerTo(prevTarget.personId, prevTarget.subPage, "backward", prevTarget.resetFilter);
         }
       },
       { passive: true }
@@ -1839,6 +1988,7 @@ function insertSample() {
   saveState();
   ui.tab = "ranking";
   ui.bookPersonId = state.people[0]?.id || null;
+  ui.bookSubPage = 0;
   render();
   showToast("已加入 3 位示範人物");
 }

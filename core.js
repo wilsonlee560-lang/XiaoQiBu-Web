@@ -609,3 +609,81 @@ export function zoneChant(relX, relY, hitIndex = 0) {
   const idx = Math.abs(Math.floor(hitIndex)) % VILLAIN_CHANTS.length;
   return VILLAIN_CHANTS[idx];
 }
+
+export const DEED_LOG_PAGE_SIZE = 6;
+
+export function getLedgerPageMeta(totalEvents, requestedSubPage = 0, pageSize = DEED_LOG_PAGE_SIZE) {
+  const safeCount = Math.max(0, Number(totalEvents) || 0);
+  const safeSize = Math.max(1, Number(pageSize) || DEED_LOG_PAGE_SIZE);
+  const deedPageCount = Math.max(1, Math.ceil(safeCount / safeSize));
+  const totalPages = 1 + deedPageCount;
+  const subPage = Math.min(Math.max(0, Math.floor(Number(requestedSubPage) || 0)), totalPages - 1);
+  const isProfilePage = subPage === 0;
+  const deedPageNumber = isProfilePage ? 0 : subPage; // 1-based when on deed log
+  const startIndex = isProfilePage ? 0 : (subPage - 1) * safeSize;
+  const endIndex = isProfilePage ? 0 : Math.min(safeCount, startIndex + safeSize);
+  return {
+    subPage,
+    totalPages,
+    deedPageCount,
+    isProfilePage,
+    deedPageNumber,
+    startIndex,
+    endIndex
+  };
+}
+
+export function resolveAdjacentLedgerTarget(
+  orderedEntries,
+  activeIdx,
+  currentSubPage,
+  direction,
+  activeFilteredEventCount,
+  pageSize = DEED_LOG_PAGE_SIZE
+) {
+  if (!Array.isArray(orderedEntries) || orderedEntries.length === 0) return null;
+  if (activeIdx < 0 || activeIdx >= orderedEntries.length) return null;
+
+  const currentMeta = getLedgerPageMeta(activeFilteredEventCount, currentSubPage, pageSize);
+
+  if (direction === "next") {
+    if (currentMeta.subPage < currentMeta.totalPages - 1) {
+      return {
+        personId: orderedEntries[activeIdx].person.id,
+        subPage: currentMeta.subPage + 1,
+        resetFilter: false
+      };
+    }
+    if (activeIdx < orderedEntries.length - 1) {
+      return {
+        personId: orderedEntries[activeIdx + 1].person.id,
+        subPage: 0,
+        resetFilter: true
+      };
+    }
+    return null;
+  }
+
+  if (direction === "prev") {
+    if (currentMeta.subPage > 0) {
+      return {
+        personId: orderedEntries[activeIdx].person.id,
+        subPage: currentMeta.subPage - 1,
+        resetFilter: false
+      };
+    }
+    if (activeIdx > 0) {
+      const prevEntry = orderedEntries[activeIdx - 1];
+      const prevTotalEvents = Array.isArray(prevEntry.stats?.events) ? prevEntry.stats.events.length : 0;
+      const prevMeta = getLedgerPageMeta(prevTotalEvents, 999999, pageSize);
+      return {
+        personId: prevEntry.person.id,
+        subPage: prevMeta.totalPages - 1,
+        resetFilter: true
+      };
+    }
+    return null;
+  }
+
+  return null;
+}
