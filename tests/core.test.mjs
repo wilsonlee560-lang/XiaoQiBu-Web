@@ -375,3 +375,26 @@ test("Web app renames 詳細資料 to 小器資料 and 恩怨等級 to 小器度
   assert.equal(appContent.includes("小器資料"), true);
   assert.equal(appContent.includes("小器度"), true);
 });
+
+test("cat paper doll uses updated silhouette without white talisman strip or paper doll header labels", () => {
+  for (const sp of Object.values(SPECIES)) {
+    assert.equal(Object.hasOwn(sp, "paperLabel"), false);
+  }
+  const coreContent = fs.readFileSync(new URL("../core.js", import.meta.url), "utf8");
+  assert.equal(coreContent.includes("黃 紙"), false);
+
+  const appContent = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const vhStart = appContent.indexOf("function renderVillainHitting()");
+  const vhEnd = appContent.indexOf("function renderTierGuide(");
+  assert.ok(vhStart !== -1 && vhEnd > vhStart);
+  const villainHittingSlice = appContent.slice(vhStart, vhEnd);
+  assert.equal(appContent.includes("speciesInfo.paperLabel"), false);
+  assert.equal(appContent.includes("黃紙貓"), false);
+  assert.equal(appContent.includes("黃紙小人"), false);
+  assert.equal(appContent.includes("黃紙人個面"), false);
+  assert.equal(villainHittingSlice.includes("黃紙"), false);
+  assert.equal(appContent.includes("M 86 106 C 108 74, 140 50, 170 46"), true);
+  assert.equal(appContent.includes("#eef3ea"), false);
+  assert.equal(appContent.includes('<circle cx="57" cy="162" r="5" fill="#d83e40" />'), true);
+  assert.equal(appContent.includes('<circle cx="86" cy="162" r="5" fill="#d83e40" />'), true);
+});

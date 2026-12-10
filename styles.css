@@ -1223,11 +1223,11 @@ html, body {
 }
 
 .paper-doll-vertical-text.cat-layout {
-  top: 18px;
-  left: 14px;
+  top: 4px;
+  left: 6px;
   transform: none;
-  width: 62px;
-  height: 84px;
+  width: 68px;
+  height: 76px;
 }
 
 .paper-doll-vcol {

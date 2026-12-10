@@ -4,10 +4,10 @@ export const UI_THEMES = Object.freeze({
 });
 
 export const SPECIES = Object.freeze({
-  human: { id: "human", title: "人類", icon: "species-human", paperLabel: "黃 紙 小 人", defaultEmoji: "avatar-smile" },
-  alien: { id: "alien", title: "外星人", icon: "species-alien", paperLabel: "黃 紙 外 星 人", defaultEmoji: "avatar-alien" },
-  cat: { id: "cat", title: "貓", icon: "species-cat", paperLabel: "黃 紙 貓", defaultEmoji: "avatar-cat" },
-  dog: { id: "dog", title: "狗", icon: "species-dog", paperLabel: "黃 紙 狗", defaultEmoji: "avatar-dog" }
+  human: { id: "human", title: "人類", icon: "species-human", defaultEmoji: "avatar-smile" },
+  alien: { id: "alien", title: "外星人", icon: "species-alien", defaultEmoji: "avatar-alien" },
+  cat: { id: "cat", title: "貓", icon: "species-cat", defaultEmoji: "avatar-cat" },
+  dog: { id: "dog", title: "狗", icon: "species-dog", defaultEmoji: "avatar-dog" }
 });
 
 export const VILLAIN_TOOLS = Object.freeze({

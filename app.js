@@ -58,7 +58,7 @@ const ui = {
   villainCustomSpecies: "human",
   villainCustomPhoto: "",
   villainSessionHits: 0,
-  villainChant: "揀好對象，撳落去或者用工具大力打落黃紙公仔！",
+  villainChant: "揀好對象，撳落去或者用工具大力打！",
   villainIsBurning: false,
   guideSpecies: "human",
   guideRelationship: ""
@@ -891,7 +891,7 @@ function renderLedgerBook() {
       ui.villainSessionHits = 0;
       ui.villainChant =
         stats.species === "cat"
-          ? `準備好摸摸手同貓玩具！撳落「${person.name}」嘅黃紙貓溫柔摸下啦！`
+          ? `準備好摸摸手同貓玩具！撳落「${person.name}」溫柔摸下啦！`
           : `準備好拖鞋！撳落「${person.name}」嘅小人紙就打得！`;
       ui.tab = "villain";
       render();
@@ -1260,19 +1260,24 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
     `;
     extraBodyParts = antennae;
   } else if (sp === "cat") {
-    // Crouching prowling yellow paper tiger/cat inspired by HK traditional paper effigy (content3_decorate_4.png)
+    // Plump diagonal yellow paper cat inspired by traditional HK paper effigy (prt_1601292395.jpg)
     dollPath =
-      "M 168 20 C 180 28, 178 46, 170 62 C 166 72, 168 90, 170 106 L 188 124 C 194 132, 190 144, 180 148 L 166 154 C 158 156, 152 146, 156 138 L 160 128 L 142 122 C 138 134, 134 148, 134 160 L 148 188 C 154 200, 152 216, 140 220 C 130 224, 122 214, 122 202 L 116 186 C 106 202, 88 210, 68 206 C 46 202, 34 182, 42 160 C 44 152, 44 140, 44 128 C 44 118, 56 118, 66 128 C 76 124, 88 126, 98 132 L 112 124 L 114 140 C 118 124, 114 108, 102 96 C 94 88, 92 78, 94 68 C 104 54, 122 38, 144 30 C 154 26, 162 18, 168 20 Z";
-    extraShadowParts = `
-      <path d="M 38 228 L 164 102 L 184 122 L 58 248 Q 44 242 38 228 Z"
-        fill="#eef3ea" stroke="#d83e40" stroke-width="1.6" stroke-linejoin="round" opacity="0.9" />
-    `;
+      "M 86 106 C 108 74, 140 50, 170 46 C 178 36, 188 38, 186 52 C 204 66, 210 100, 204 140 C 201 160, 196 180, 186 196 C 180 206, 166 206, 164 194 C 163 184, 166 176, 168 168 C 160 174, 154 180, 152 186 C 154 202, 156 222, 148 238 C 142 248, 124 248, 120 236 C 118 224, 120 208, 118 198 C 104 214, 82 220, 56 214 C 32 208, 16 186, 18 160 C 19 140, 28 124, 40 112 L 48 82 C 50 74, 60 74, 66 82 L 86 106 Z";
+    extraShadowParts = "";
     extraBodyParts = `
-      <!-- Traditional crimson tabby/tiger back stripes & paw toe marks -->
-      <path d="M 140 44 Q 156 50 160 64 M 126 60 Q 144 68 150 84 M 112 76 Q 134 86 142 104 M 106 96 Q 124 106 128 120"
-        fill="none" stroke="#d83e40" stroke-width="3" stroke-linecap="round" />
-      <path d="M 164 146 L 170 152 M 172 143 L 178 148 M 128 212 L 130 220 M 136 210 L 139 218"
-        fill="none" stroke="#d83e40" stroke-width="2" stroke-linecap="round" />
+      <!-- Left ear inner detail & tucked right ear -->
+      <path d="M 51 102 L 56 86 L 68 101" fill="none" stroke="#d83e40" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 106 122 L 124 116 L 118 135" fill="none" stroke="#d83e40" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 110 124 L 118 121 L 116 129" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      <!-- Traditional crimson tiger/tabby back stripes -->
+      <path d="M 100 96 Q 118 100 130 116 M 116 80 Q 138 88 150 114 M 134 66 Q 158 78 166 112 M 152 58 Q 178 72 182 110 M 172 60 Q 192 76 192 108 M 186 78 Q 198 96 195 124"
+        fill="none" stroke="#d83e40" stroke-width="3.2" stroke-linecap="round" />
+      <!-- Shoulder crease & leg stripes -->
+      <path d="M 116 156 Q 124 174 120 196 M 126 184 Q 138 184 148 192 M 124 204 Q 136 204 146 212 M 170 156 Q 182 140 194 136 M 174 166 Q 184 156 192 154"
+        fill="none" stroke="#d83e40" stroke-width="2.6" stroke-linecap="round" />
+      <!-- Front & hind paw toe marks -->
+      <path d="M 128 232 L 126 243 M 135 234 L 134 245 M 142 231 L 142 242 M 170 189 L 168 200 M 177 190 L 176 201 M 184 186 L 184 197"
+        fill="none" stroke="#d83e40" stroke-width="2.2" stroke-linecap="round" />
     `;
   } else if (sp === "dog") {
     // Floppy drooping dog ears on sides + wagging tail on right hip
@@ -1306,21 +1311,21 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
   } else if (sp === "cat") {
     defaultFaceSvg = `
       <!-- Forehead tabby markings -->
-      <path d="M 73 142 Q 82 145 91 142 M 75 148 Q 82 151 89 148 M 82 140 L 82 153"
+      <path d="M 63 138 Q 72 141 81 138 M 65 144 Q 72 147 79 144 M 72 136 L 72 149"
         fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
       <!-- Feline eyes -->
-      <circle cx="67" cy="166" r="5" fill="#d83e40" />
-      <circle cx="96" cy="166" r="5" fill="#d83e40" />
-      <circle cx="65.5" cy="164.5" r="1.7" fill="#fdc948" />
-      <circle cx="94.5" cy="164.5" r="1.7" fill="#fdc948" />
+      <circle cx="57" cy="162" r="5" fill="#d83e40" />
+      <circle cx="86" cy="162" r="5" fill="#d83e40" />
+      <circle cx="55.5" cy="160.5" r="1.7" fill="#fdc948" />
+      <circle cx="84.5" cy="160.5" r="1.7" fill="#fdc948" />
       <!-- Nose & :3 mouth -->
-      <polygon points="78,174 85,174 81.5,178" fill="#d83e40" />
-      <path d="M 73 181 Q 77.5 186 81.5 181 Q 85.5 186 90 181" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
+      <polygon points="68,170 75,170 71.5,174" fill="#d83e40" />
+      <path d="M 63 177 Q 67.5 182 71.5 177 Q 75.5 182 80 177" fill="none" stroke="#d83e40" stroke-width="1.8" stroke-linecap="round" />
       <!-- Whiskers -->
-      <line x1="46" y1="168" x2="59" y2="171" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
-      <line x1="45" y1="176" x2="58" y2="176" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
-      <line x1="116" y1="168" x2="104" y2="171" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
-      <line x1="117" y1="176" x2="105" y2="176" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="36" y1="164" x2="49" y2="167" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="35" y1="172" x2="48" y2="172" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="106" y1="164" x2="94" y2="167" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="107" y1="172" x2="95" y2="172" stroke="#d83e40" stroke-width="1.6" stroke-linecap="round" />
     `;
   } else if (sp === "dog") {
     defaultFaceSvg = `
@@ -1334,8 +1339,8 @@ function paperDollHtml(name, birthdayText, nicknameText, photo, species = "human
     `;
   }
 
-  const faceCx = sp === "cat" ? 82 : 110;
-  const faceCy = sp === "cat" ? 170 : 52;
+  const faceCx = sp === "cat" ? 72 : 110;
+  const faceCy = sp === "cat" ? 166 : 52;
   const faceR = sp === "cat" ? 30 : 32;
 
   const faceSvg = photo
@@ -1694,8 +1699,8 @@ function renderVillainHitting() {
     : (VILLAIN_TOOLS[state.settings.villainTool] || VILLAIN_TOOLS.slipper);
   if (isCat && ui.villainChant.includes("打")) {
     ui.villainChant = "揀好小貓位置或者用貓玩具，溫柔摸下小貓陪佢玩！";
-  } else if (!isCat && (ui.villainChant.includes("溫柔摸下小貓") || ui.villainChant.includes("黃紙貓"))) {
-    ui.villainChant = "揀好對象，撳落去或者用工具大力打落黃紙公仔！";
+  } else if (!isCat && ui.villainChant.includes("溫柔摸下")) {
+    ui.villainChant = "揀好對象，撳落去或者用工具大力打！";
   }
   const facePhoto = active ? active.person.facePhoto || "" : ui.villainCustomPhoto || "";
   const birthdayDisplay = active
@@ -1707,8 +1712,8 @@ function renderVillainHitting() {
   const targetSubHtml = active
     ? `<span class="inline-icon-wrap">${iconHtml(speciesInfo.icon, 13)} <span>${escapeHtml(speciesInfo.title)}</span></span>${active.person.nickname ? ` · aka ${escapeHtml(active.person.nickname)}` : ""}${active.person.birthday ? ` · <span class="inline-icon-wrap">${iconHtml("cake", 13)} <span>${escapeHtml(active.person.birthday)}</span></span>` : ""}`
     : (isCat
-      ? `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位，${escapeHtml(currentTool.actionLabel)}`
-      : `撳${escapeHtml(speciesInfo.paperLabel.replaceAll(" ", ""))}任何部位用${escapeHtml(currentTool.title)}打落去！`);
+      ? `撳任何部位，${escapeHtml(currentTool.actionLabel)}`
+      : `撳任何部位用${escapeHtml(currentTool.title)}打落去！`);
 
   mainEl.innerHTML = `
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -1744,7 +1749,7 @@ function renderVillainHitting() {
       <div id="vh-slipper" class="slipper-striker ${isCat ? "cat-pet" : ""}">${toolSvgHtml(currentTool.id)}</div>
       <div id="vh-slap-ring" class="slap-ring" style="display:none"></div>
       <div id="vh-burst" class="impact-burst" style="display:none"><span class="inline-icon-wrap">${iconHtml(currentTool.burstIcon, 16)} <span>${currentTool.burstText}</span></span></div>
-      <div class="villain-paper-label">${ui.villainIsBurning ? `<span class="inline-icon-wrap">${iconHtml(isCat ? "sparkle" : "flame", 14)} <span>${isCat ? "送出罐罐獎勵中" : "化寶送走中"}</span> ${iconHtml(isCat ? "sparkle" : "flame", 14)}</span>` : speciesInfo.paperLabel}</div>
+      ${ui.villainIsBurning ? `<div class="villain-paper-label"><span class="inline-icon-wrap">${iconHtml(isCat ? "sparkle" : "flame", 14)} <span>${isCat ? "送出罐罐獎勵中" : "化寶送走中"}</span> ${iconHtml(isCat ? "sparkle" : "flame", 14)}</span></div>` : ""}
       ${paperDollHtml(targetName, birthdayDisplay, nicknameDisplay, facePhoto, targetSpecies)}
       <div style="font-size:12px;font-weight:700;opacity:0.85;display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap">${targetSubHtml}</div>
       <div class="villain-hit-pill" id="vh-session-pill">${isCat ? `本次已摸 ${ui.villainSessionHits} 下` : `本次已打 ${ui.villainSessionHits} 下`}</div>
@@ -1794,8 +1799,8 @@ function renderVillainHitting() {
       const nextEntry = sorted.find((x) => x.person.id === ui.villainTargetId);
       const nextIsCat = nextEntry?.stats?.species === "cat";
       ui.villainChant = nextIsCat
-        ? "換好黃紙貓啦，撳落去溫柔摸下陪佢玩！"
-        : "換好小人紙啦，撳落去就可以開打！";
+        ? "換好對象啦，撳落去溫柔摸下陪佢玩！"
+        : "換好對象啦，撳落去就可以開打！";
       renderVillainHitting();
     };
   }
@@ -1851,7 +1856,7 @@ function renderVillainHitting() {
         ui.villainCustomPhoto = dataUrl;
       }
       renderVillainHitting();
-      showToast(isCat ? "已將相片貼上黃紙貓個面" : "已將相片貼上黃紙人個面");
+      showToast("已將相片貼上個面");
     } catch (err) {
       alert(err?.message || "讀取相片失敗，請試另一張。");
     }
